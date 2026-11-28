@@ -106,6 +106,7 @@ struct Linked {
     guessed: bool,
     answered_at: Option<DateTime<Utc>>,
     kind: String,
+    source_id: String,
     date: Option<NaiveDate>,
     line: String,
     name: String,
@@ -124,6 +125,7 @@ struct AnswerRow {
 struct MentionRow {
     id: String,
     source_kind: String,
+    source_id: String,
     date: String,
     line: String,
     name: String,
@@ -131,7 +133,10 @@ struct MentionRow {
 
 async fn mention_rows(db: &Database) -> Result<HashMap<String, MentionRow>, String> {
     let mut m = db
-        .query("SELECT record::id(id) AS id, source_kind, date, line, name FROM people_mentions")
+        .query(
+            "SELECT record::id(id) AS id, source_kind, source_id, date, line, name
+             FROM people_mentions",
+        )
         .await
         .map_err(|e| e.to_string())?;
     Ok(m.take::<Vec<MentionRow>>(0)
@@ -165,6 +170,7 @@ async fn linked(db: &Database) -> Result<Vec<Linked>, String> {
                     .ok()
                     .map(|t| t.with_timezone(&Utc)),
                 kind: m.map(|m| m.source_kind.clone()).unwrap_or_default(),
+                source_id: m.map(|m| m.source_id.clone()).unwrap_or_default(),
                 date: m.and_then(|m| m.date.parse().ok()),
                 line: m.map(|m| m.line.clone()).unwrap_or_default(),
                 name: m.map(|m| m.name.clone()).unwrap_or_default(),
@@ -273,10 +279,12 @@ pub(super) async fn recent(
         .into_iter()
         .take(n)
         .map(|l| {
+            // `source` is in the form `person.fact` cites, so the line can be quoted from here.
             serde_json::json!({
                 "date": l.date.map(|d| d.to_string()),
                 "kind": l.kind,
                 "line": l.line.trim(),
+                "source": format!("{}:{}", l.kind, l.source_id),
             })
         })
         .collect())

@@ -90,6 +90,13 @@ async fn lookup_inner(db: &Database, args: &Value) -> Result<Value, String> {
     let mut out = json!({ "people": cards });
     if people.is_empty() {
         out["note"] = json!("Nobody on file matches. Do not guess who they are.");
+    } else {
+        // Repeated where the model looks: the verb's description alone is missed, and a missed
+        // action gets filed as a belief instead (ruling 102).
+        out["to_record_a_fact"] = json!(format!(
+            "propose action `{PERSON_FACT}` with `person_id` from above; quote a `recent` line \
+             exactly, with its `source`"
+        ));
     }
     Ok(out)
 }
@@ -319,6 +326,25 @@ mod tests {
         let none = lookup(&db, &json!({ "name": "Zebedee" })).await;
         assert!(none["people"].as_array().unwrap().is_empty());
         assert!(none["note"].is_string());
+        assert!(none.get("to_record_a_fact").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_recent_line_cites_as_the_lookup_gives_it() {
+        let (db, w) = harness().await;
+        sarah(&w).await;
+        let out = lookup(&db, &json!({ "name": "sarah" })).await;
+        assert!(
+            out["to_record_a_fact"]
+                .as_str()
+                .unwrap()
+                .contains(PERSON_FACT)
+        );
+        let recent = &out["people"][0]["recent"][0];
+        assert_eq!(recent["source"], "journal:2026-11-19");
+        let args =
+            json!({ "person_id": "so", "quote": recent["line"], "source": recent["source"] });
+        check_fact(&db, &args).await.unwrap();
     }
 
     #[tokio::test]

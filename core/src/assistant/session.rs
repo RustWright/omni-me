@@ -567,7 +567,7 @@ impl<'a> Session<'a> {
                         })
                     });
 
-                let result = if repeated {
+                let mut result = if repeated {
                     // Said plainly rather than silently re-serving identical rows.
                     // Handing back the same answer teaches nothing; naming the
                     // repetition is what redirects it.
@@ -613,6 +613,13 @@ impl<'a> Session<'a> {
                 // refusal (`ledger_grounding`) would still reach the inbox.
                 let refused = refusal.is_some()
                     || (call.name == verbs::PROPOSE && result.get("error").is_some());
+                // A refused `propose` lists the actions; a seat without people must not see the
+                // fact action there either (ruling 107).
+                if !self.people
+                    && let Some(names) = result.get_mut("available").and_then(Value::as_array_mut)
+                {
+                    names.retain(|n| *n != crate::people::assistant::PERSON_FACT);
+                }
                 // The answer event keeps verb names only, so this is the one record of why.
                 if let Some(error) = result.get("error") {
                     let action = call.arguments["action"].as_str();
@@ -1762,6 +1769,40 @@ mod tests {
             format!("{:?}", llm.seen.lock().unwrap()[1].messages)
                 .contains("no action `person.fact`")
         );
+
+        // Nor does a mistyped action's list of the real ones name it; on a people seat it does.
+        fn first_result(llm: &ScriptedLlm) -> String {
+            llm.seen.lock().unwrap()[1]
+                .messages
+                .iter()
+                .find_map(|m| match m {
+                    ChatMessage::ToolResult { content, .. } => Some(content.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        }
+        let mistyped = || {
+            ScriptedLlm::new(vec![
+                tool_turn(
+                    "1",
+                    "propose",
+                    json!({ "action": "add_fact", "rationale": "r", "args": {} }),
+                ),
+                prose_turn("done"),
+            ])
+        };
+        let llm = mistyped();
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        let listed = first_result(&llm);
+        assert!(listed.contains("no action `add_fact`"));
+        assert!(!listed.contains(crate::people::assistant::PERSON_FACT));
+        let llm = mistyped();
+        let _ = Session::new(&db, &cfg, &llm)
+            .unwrap()
+            .with_people(true)
+            .ask("q")
+            .await;
+        assert!(first_result(&llm).contains(crate::people::assistant::PERSON_FACT));
     }
 
     #[tokio::test]
