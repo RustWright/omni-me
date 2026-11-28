@@ -613,6 +613,11 @@ impl<'a> Session<'a> {
                 // refusal (`ledger_grounding`) would still reach the inbox.
                 let refused = refusal.is_some()
                     || (call.name == verbs::PROPOSE && result.get("error").is_some());
+                // The answer event keeps verb names only, so this is the one record of why.
+                if let Some(error) = result.get("error") {
+                    let action = call.arguments["action"].as_str();
+                    tracing::info!(verb = %call.name, ?action, %error, "tool call refused");
+                }
                 // A grounding warning rides on the card, in the one line it shows
                 // beside the change: the rationale the proposal is filed with.
                 let mut arguments = call.arguments.clone();

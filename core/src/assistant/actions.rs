@@ -479,7 +479,7 @@ const BELIEF_RECORD: ActionType = ActionType {
                   such as how they tend to work or where they consistently misjudge something. \
                   ⚠️ Only when they have asked you to draw a conclusion. Never volunteer one. \
                   A fact belongs in a note; this is for patterns you could defend from the \
-                  records you have read.",
+                  records you have read. Never about anyone else: only the user's own patterns.",
     params: &[
         ActionParam::text(
             "statement",
