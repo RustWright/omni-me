@@ -5,7 +5,8 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
 ## ▶ NEXT ACTION — [0134] the assistant's person lookup and fact proposals (`tasks.md`)
-Code is in `5e9598c` (local clippy clean for core/server/agent). Left: CI on PR #10, then set
+Code is in `5e9598c`, plus `aff6607` (security review: `person.fact` was proposable on any seat;
+now gated, checked by CI only). Left: CI on PR #10, then set
 `zero_retention` on dev's checked seat, deploy to dev, and trial a lookup and a cited fact.
 **Dev credits and dev actions are approved per session**; ask again at the start.
 The box and the S9: MagicDNS fails inside WSL; use tailnet IPs (`tailscale status`).
@@ -21,8 +22,8 @@ the next dev APK on the S9 (the dev phone), never the release on his daily phone
 ⛔ **Never `cargo build`/`test` here** (`project-dev-machines-and-build-limits`); capped clippy/check and the mock demo are fine.
 
 ## ⛔ Waiting on him
-- **Compact the WSL disk** (a full `C:` froze WSL on 11-27; `disk-guard` blocks builds until then):
-  `wsl --shutdown`, then `wsl --manage Ubuntu-24.04 --compact` in Windows PowerShell.
+- **WSL compact, his 11-28 go** (a full `C:` froze WSL on 11-27): first check `df -h /mnt/c` and
+  `compact.log`; under 5 GiB free, `disk-guard` still blocks builds and the compact is owed.
 - **[0127] Google Cloud setup, walked through live** (deferred 11-27): overlay `SETUP.md` § Google Calendar.
 - **[0132] on the S9:** answer the 2 people questions left there (dev data), when he chooses.
 - **[0124] prompt texts:** the evening, weekly and monthly prompts in `planning/rituals.rs` are mine.
