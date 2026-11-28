@@ -1739,8 +1739,9 @@ mod tests {
             prose_turn("done"),
         ]);
         let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
-        let seen = llm.seen.lock().unwrap();
-        assert!(format!("{:?}", seen[1].messages).contains("no such tool `person`"));
+        assert!(
+            format!("{:?}", llm.seen.lock().unwrap()[1].messages).contains("no such tool `person`")
+        );
 
         // Nor can it propose a fact through the generic verb.
         let llm = ScriptedLlm::new(vec![
@@ -1752,8 +1753,10 @@ mod tests {
             prose_turn("done"),
         ]);
         let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
-        let seen = llm.seen.lock().unwrap();
-        assert!(format!("{:?}", seen[1].messages).contains("no action `person.fact`"));
+        assert!(
+            format!("{:?}", llm.seen.lock().unwrap()[1].messages)
+                .contains("no action `person.fact`")
+        );
     }
 
     #[tokio::test]
