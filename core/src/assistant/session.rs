@@ -579,6 +579,15 @@ impl<'a> Session<'a> {
                     // Not added to `seen`: the same proposal after looking is the
                     // retry this asks for, not a repeat.
                     json!({ "error": why })
+                } else if !self.people
+                    && call.name == verbs::PROPOSE
+                    && call.arguments["action"].as_str()
+                        == Some(crate::people::assistant::PERSON_FACT)
+                {
+                    // Ruling 107: proposing a fact is a second route to people, so it is gated
+                    // with the verb, and refused as if it did not exist.
+                    seen.push(signature);
+                    json!({ "error": format!("no action `{}`", crate::people::assistant::PERSON_FACT) })
                 } else if call.name == crate::people::assistant::PERSON_VERB {
                     seen.push(signature);
                     if self.people {
@@ -1732,6 +1741,19 @@ mod tests {
         let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
         let seen = llm.seen.lock().unwrap();
         assert!(format!("{:?}", seen[1].messages).contains("no such tool `person`"));
+
+        // Nor can it propose a fact through the generic verb.
+        let llm = ScriptedLlm::new(vec![
+            tool_turn(
+                "1",
+                "propose",
+                json!({ "action": "person.fact", "rationale": "r", "args": { "person_id": "so" } }),
+            ),
+            prose_turn("done"),
+        ]);
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        let seen = llm.seen.lock().unwrap();
+        assert!(format!("{:?}", seen[1].messages).contains("no action `person.fact`"));
     }
 
     #[tokio::test]
