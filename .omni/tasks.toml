@@ -897,7 +897,7 @@ blocked_by = ["omni-me-0130"]
 id     = "omni-me-0134"
 title  = "Assistant person lookup and fact proposals"
 status = "todo"
-size   = "M"
+size   = "S"
 ref    = "tasks.md § Cycle 6"
 blocked_by = ["omni-me-0129"]
 
@@ -985,3 +985,17 @@ title  = "Leaving Journal before the editor bundle loads kills the wasm"
 status = "todo"
 size   = "S"
 ref    = "tasks.md § Bugs"
+
+[[task]]
+id     = "omni-me-0137"
+title  = "A fact card shows its source as a raw id"
+status = "todo"
+size   = "S"
+ref    = "tasks.md § Bugs"
+
+[[task]]
+id     = "omni-me-0138"
+title  = "A belief about someone else is refused only in the prompt"
+status = "todo"
+size   = "S"
+ref    = "tasks.md § Design calls"

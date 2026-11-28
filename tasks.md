@@ -68,9 +68,9 @@ builds follow them.
 - [0133] **Person view and People tab: built** (`people::view`, `pages/people.rs`), three passes in
   the mock render. Left: a name tapped in chat or a card, and the assistant's link (119's other two
   ways in); the mentions list behind "Appears in"; one look on the S9 with real records. [S]
-- [0134] **Assistant:** a person lookup verb and fact proposals with a citation, on a ZDR seat (107,
-  128), which chat and the rituals qualify as while they are direct to DeepInfra (ruling 107).
-  Contacts seed import on his go (105). [M]
+- [0134] **Assistant person lookup and cited facts: verified on dev** (11-28, lookup to Undo on the
+  S9). Left, his go: `zero_retention = true` on live's `[llm.interactive]` at the release (his
+  provider check, 107), and the contacts seed import (105). [S]
 
 ## Waiting on his decision
 
@@ -84,6 +84,10 @@ builds follow them.
   per call and nothing reads it (`MODEL_BENCH.md` R4b). His billing page settles it today. [S]
 
 ## Design calls — mine to propose before building
+
+- [0138] **A belief about someone else is refused only in the prompt** (102). On dev the model
+  filed a contact's trip as a belief. No field separates "about him, citing a person" from "about
+  that person"; propose a deterministic guard or accept prompt-only. [S]
 
 - [0083] **Path-scoped rules kept out of the public repo** (they never load via a symlink). A,
   my pick: `~/.claude/rules/omni-me/`, if a test shows user rules load from subfolders. B:
@@ -112,6 +116,10 @@ builds follow them.
   and a `BudgetProjection` bump. Without the type, the action is undiscoverable. [M]
 
 ## Bugs
+
+- [0137] **A fact card shows its source as a raw id** (`From email:01M8…: "…"`, `types.rs`
+  `detail`), where the person view says "email · 1 Nov"; and a fact's line in "How this record
+  was built" has no date beside "you". Seen on the S9, 1.2.14-dev. [S]
 
 - [0135] **A new projection replays the whole log through every projection on first launch**
   (verified, `projection.rs` `catch_up` takes the oldest mark): 15 min on the dev agent when
