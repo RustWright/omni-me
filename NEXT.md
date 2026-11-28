@@ -5,9 +5,8 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
 ## ▶ NEXT ACTION — [0134] the assistant's person lookup and fact proposals (`tasks.md`)
-Code is in `5e9598c`, plus `aff6607` (security review: `person.fact` was proposable on any seat;
-now gated, checked by CI only). Left: CI on PR #10, then set
-`zero_retention` on dev's checked seat, deploy to dev, and trial a lookup and a cited fact.
+Code: `5e9598c` + `aff6607` (gates `person.fact` to the people seat; CI-checked only). Left: CI on
+PR #10, set `zero_retention` on dev's checked seat, deploy to dev, trial a lookup and a cited fact.
 **Dev credits and dev actions are approved per session**; ask again at the start.
 The box and the S9: MagicDNS fails inside WSL; use tailnet IPs (`tailscale status`).
 Judgment calls: overlay `DECISION_LOG_2026-11-27.md` (both sessions).
