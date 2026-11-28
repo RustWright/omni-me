@@ -440,6 +440,12 @@ async fn propose(db: &Database, config: &ResolvedConfig, args: &Value) -> Value 
             Err(why) => return json!({ "error": why }),
         }
     }
+    // Ruling 128 (RULINGS.md): a fact cites a line the record really holds.
+    if action.name == crate::people::assistant::PERSON_FACT
+        && let Err(why) = crate::people::assistant::check_fact(db, &validated).await
+    {
+        return json!({ "error": why });
+    }
     // Ruling 8 (RULINGS.md) covers moving an entry's date as much as recording one.
     if action.name == "transaction.update"
         && let Some(date) = validated.get("date").and_then(Value::as_str)

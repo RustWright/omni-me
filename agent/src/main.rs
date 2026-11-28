@@ -581,6 +581,9 @@ struct AssistantLlms {
     /// different resolution from the client beside it.
     interactive_sampling: omni_me_core::llm::Sampling,
     batch_sampling: omni_me_core::llm::Sampling,
+    /// Each seat's zero-retention attestation (ruling 107), resolved with its client.
+    interactive_zero_retention: bool,
+    batch_zero_retention: bool,
 }
 
 /// Build both assistant clients from `[llm]` and its per-role overrides.
@@ -594,7 +597,17 @@ fn build_assistant_llms() -> Result<AssistantLlms, String> {
 
     let interactive_sampling = bench_sampling(&creds, &options, LlmRole::Interactive);
     let batch_sampling = bench_sampling(&creds, &options, LlmRole::Batch);
+    let zero_retention = |role| {
+        creds
+            .llm
+            .as_ref()
+            .is_some_and(|l| l.for_role(role).zero_retention)
+    };
+    let interactive_zero_retention = zero_retention(LlmRole::Interactive);
+    let batch_zero_retention = zero_retention(LlmRole::Batch);
     Ok(AssistantLlms {
+        interactive_zero_retention,
+        batch_zero_retention,
         interactive: omni_me_core::llm::build_llm_client(
             &creds,
             options.clone(),
@@ -751,6 +764,8 @@ fn load_credentials() -> Result<omni_me_core::credentials::Credentials, String> 
         llm.reader = None;
         llm.transcriber = None;
         llm.structurer = None;
+        // Nobody checked the redirected endpoint's retention (ruling 107).
+        llm.zero_retention = false;
         // The model, never the key or the URL — a base URL can carry a key.
         tracing::info!(model = ?llm.model, "LLM endpoint overridden by environment");
     }
@@ -1036,6 +1051,7 @@ async fn run(args: Args) -> Result<(), String> {
                 llm.as_ref(),
                 question,
                 args.constrained,
+                llms.interactive_zero_retention,
                 retrievers,
             )
             .await;
@@ -1158,6 +1174,8 @@ async fn run(args: Args) -> Result<(), String> {
         config: &config,
         llm: llms.interactive.as_ref(),
         batch: llms.batch.as_ref(),
+        interactive_zero_retention: llms.interactive_zero_retention,
+        batch_zero_retention: llms.batch_zero_retention,
         writer,
         retrievers,
         horizon,

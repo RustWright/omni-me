@@ -217,6 +217,9 @@ pub struct Session<'a> {
     /// Read the calendar fresh before a planning brief (ruling 113). Without one the brief reads
     /// what is recorded.
     calendar: Option<&'a dyn crate::calendar::sync::Refresh>,
+    /// Offer the `person` verb: only a zero-retention seat may read other people's records
+    /// (ruling 107). Off unless the caller says its seat qualifies.
+    people: bool,
 }
 
 impl<'a> Session<'a> {
@@ -248,7 +251,24 @@ impl<'a> Session<'a> {
             specialists: false,
             fixed: None,
             calendar: None,
+            people: false,
         })
+    }
+
+    /// Offer the `person` verb when this seat is attested zero-retention (ruling 107):
+    /// pass the seat's `LlmProviderConfig::zero_retention`, never a constant.
+    pub fn with_people(mut self, zero_retention: bool) -> Self {
+        self.people = zero_retention && self.config.enabled(Feature::People);
+        self
+    }
+
+    /// The verbs this session offers: the six, and `person` on a qualifying seat.
+    fn offered(&self) -> Vec<crate::llm::ToolDef> {
+        let mut tools = verbs::tools();
+        if self.people {
+            tools.push(crate::people::assistant::tool());
+        }
+        tools
     }
 
     pub fn with_calendar_refresh(
@@ -415,7 +435,7 @@ impl<'a> Session<'a> {
                         .collect(),
                 );
             } else {
-                request = request.with_tools(verbs::tools());
+                request = request.with_tools(self.offered());
             }
             if let Some(t) = self.enable_thinking {
                 request = request.with_thinking(t);
@@ -559,6 +579,14 @@ impl<'a> Session<'a> {
                     // Not added to `seen`: the same proposal after looking is the
                     // retry this asks for, not a repeat.
                     json!({ "error": why })
+                } else if call.name == crate::people::assistant::PERSON_VERB {
+                    seen.push(signature);
+                    if self.people {
+                        crate::people::assistant::lookup(self.db, &call.arguments).await
+                    } else {
+                        // Unoffered here, so it does not exist: the seat may not read people.
+                        json!({ "error": format!("no such tool `{}`", call.name) })
+                    }
                 } else {
                     seen.push(signature);
                     verbs::dispatch_with(
@@ -1675,6 +1703,35 @@ mod tests {
             "a schema-constrained request must not also offer a tool channel"
         );
         assert!(seen[0].response_schema.is_some());
+    }
+
+    /// Ruling 107: other people's records reach only a seat attested zero-retention.
+    #[tokio::test]
+    async fn only_a_zero_retention_seat_is_offered_the_person_verb() {
+        let db = test_db().await;
+        let cfg = config();
+        let offered = |seen: &[ChatRequest]| seen[0].tools.iter().any(|t| t.name == "person");
+
+        let llm = ScriptedLlm::new(vec![prose_turn("hi")]);
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        assert!(!offered(&llm.seen.lock().unwrap()), "off by default");
+
+        let llm = ScriptedLlm::new(vec![prose_turn("hi")]);
+        let _ = Session::new(&db, &cfg, &llm)
+            .unwrap()
+            .with_people(true)
+            .ask("q")
+            .await;
+        assert!(offered(&llm.seen.lock().unwrap()));
+
+        // Called anyway on a seat that was not offered it: refused, nothing read.
+        let llm = ScriptedLlm::new(vec![
+            tool_turn("1", "person", json!({ "name": "Sarah" })),
+            prose_turn("done"),
+        ]);
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        let seen = llm.seen.lock().unwrap();
+        assert!(format!("{:?}", seen[1].messages).contains("no such tool `person`"));
     }
 
     #[tokio::test]

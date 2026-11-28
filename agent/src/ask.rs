@@ -20,11 +20,12 @@ pub async fn run(
     llm: &dyn LlmClient,
     question: &str,
     constrained: bool,
+    zero_retention: bool,
     retrievers: Retrievers<'_>,
 ) {
     let session = match Session::new(db, config, llm) {
         // As the resident agent runs, so a trace shows what a real answer does.
-        Ok(s) => s.with_specialists(),
+        Ok(s) => s.with_specialists().with_people(zero_retention),
         Err(e) => {
             eprintln!("cannot ask: {e}");
             return;

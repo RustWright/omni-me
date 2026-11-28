@@ -121,6 +121,29 @@ move the row to another card and renumber the set.
 
 Undo, then answering "new person" again, reuses the same person, so nothing is left behind.
 
+## The assistant
+
+Other people's data reaches a model only on a seat whose provider retains nothing (ruling 107).
+That is an attestation in the credentials file, `zero_retention = true`, set once he has checked
+the provider. It is off by default. A role that names its own endpoint or provider drops it
+unless it states it again, and an environment redirect of the endpoint always drops it. That is
+how "a seat moved off DeepInfra loses it until its provider is checked" holds in code. The
+alternative, inferring it from the endpoint's hostname, would trust a URL in place of his check.
+
+On such a seat the assistant gets one more verb, `person`. It looks someone up by name, nickname,
+address or a fact's words, or by id, and returns their confirmed facts and where they came up
+recently. Generic `search` never reads people, so a seat without the attestation cannot reach
+them by another route. The agent passes each seat's attestation with its client: chat and the
+rituals run on the interactive seat, other scheduled questions on batch.
+
+A fact is proposed with `person.fact` and approved on its card, like any change. When it rests
+on a record, it quotes the record's exact words and names it (`journal:2026-11-19`,
+`task:<id>`, `email:<document id>`). `propose` refuses a quote the record does not hold, so the
+source chip never vouches for words nobody wrote. A fact with no quote is one he stated in chat.
+A journal source carries its own date. A task or email source takes the fact's `as_of` date,
+because approval cannot read the record again. Each fact is listed in "How this record was
+built" with an Undo that retracts it.
+
 ## Mention ids
 
 A mention's id is the source, a stable hash of the line, and the name. Re-reading a line adds

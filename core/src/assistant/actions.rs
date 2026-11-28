@@ -54,6 +54,7 @@ pub enum ActionKind {
     ProjectClose,
     PlanSet,
     GoalSet,
+    PersonFact,
 }
 
 /// Where an argument's value comes from.
@@ -1323,6 +1324,41 @@ const GOAL_SET: ActionType = ActionType {
     trigger: Trigger::OnRequest,
 };
 
+/// Rulings 102 and 128 (RULINGS.md): a fact about a person, confirmed by him, citing the line it
+/// rests on. Proposed only from the `person` verb, which a zero-retention seat alone holds (107).
+const PERSON_FACT: ActionType = ActionType {
+    name: crate::people::assistant::PERSON_FACT,
+    kind: ActionKind::PersonFact,
+    feature: Feature::People,
+    description: "Record one fact about a person that the user's records state: who they are, \
+                  what they do, a life event, an identifying detail, or where they can be found.",
+    params: &[
+        ActionParam::text("person_id", "The person's id, from the `person` verb.", 64),
+        ActionParam::text("kind", "The kind of fact.", 20)
+            .one_of(crate::people::assistant::FACT_KINDS),
+        ActionParam::text(
+            "line",
+            "One short line in the user's words, like \"Postdoc in my lab\".",
+            160,
+        ),
+        ActionParam::text("as_of", "The date it was true as of, YYYY-MM-DD.", 10)
+            .checked_by(crate::people::assistant::valid_date),
+        ActionParam::text("quote", "The exact words of the record it rests on.", 300).optional(),
+        ActionParam::text(
+            "source",
+            "That record: `journal:YYYY-MM-DD`, `task:<id>` or `email:<document id>`.",
+            80,
+        )
+        .optional()
+        .checked_by(crate::people::assistant::valid_source),
+    ],
+    produces: &[EventType::FactRecorded],
+    reversible: true,
+    reversibility: "A fact is retracted from the person's page; the log keeps it.",
+    autonomy: Autonomy::AlwaysAsk,
+    trigger: Trigger::OnRequest,
+};
+
 /// Every action this build knows, enabled or not.
 pub const ALL_ACTIONS: &[ActionType] = &[
     NOTE_CREATE,
@@ -1349,6 +1385,7 @@ pub const ALL_ACTIONS: &[ActionType] = &[
     PROJECT_CLOSE,
     PLAN_SET,
     GOAL_SET,
+    PERSON_FACT,
 ];
 
 /// The actions whose feature is on, which is the set the model is told about.
@@ -2048,6 +2085,40 @@ pub fn build_events(
             let month = payload.month.clone();
             task_event(EventType::MonthGoalsSet, month, device_id, &payload)
         }
+        ActionKind::PersonFact => {
+            use crate::people::{Citation, FactRecordedPayload, SourceKind, SourceRef, assistant};
+            let person_id = text_arg(&args, "person_id").ok_or("the fact names no person")?;
+            let kind = text_arg(&args, "kind")
+                .and_then(|k| assistant::fact_kind(&k))
+                .ok_or("the fact has no kind")?;
+            let line = text_arg(&args, "line").ok_or("the fact has no line")?;
+            let as_of = day_arg(&args, "as_of").ok_or("the fact has no date")?;
+            let cites = match (text_arg(&args, "quote"), text_arg(&args, "source")) {
+                (Some(quote), Some(source)) => {
+                    let (kind, id) = assistant::parse_source(&source)?;
+                    // Only a journal source carries its own date; the others take the fact's.
+                    let date = match kind {
+                        SourceKind::Journal => id.parse().unwrap_or(as_of),
+                        _ => as_of,
+                    };
+                    Some(Citation {
+                        source: SourceRef { kind, id, date },
+                        quote,
+                    })
+                }
+                _ => None,
+            };
+            let fact_id = ulid::Ulid::new().to_string();
+            let payload = FactRecordedPayload {
+                fact_id: fact_id.clone(),
+                person_id,
+                kind,
+                line,
+                as_of,
+                cites,
+            };
+            task_event(EventType::FactRecorded, fact_id, device_id, &payload)
+        }
         ActionKind::PlanSet => {
             let date = day_arg(&args, "date").ok_or("the plan names no date")?;
             // Never built from the local texts: their instants depend on the day's window,
@@ -2456,6 +2527,14 @@ mod tests {
             ActionKind::GoalSet => json!({
                 "month": "2026-12",
                 "goals": ["Thesis ch. 2 drafted by 1 Dec"],
+            }),
+            ActionKind::PersonFact => json!({
+                "person_id": "so",
+                "kind": "work_or_school",
+                "line": "Starts at the clinic in January",
+                "as_of": "2026-11-19",
+                "quote": "she starts at the clinic in January",
+                "source": "journal:2026-11-19",
             }),
             ActionKind::PlanSet => json!({
                 "date": "2026-11-23",

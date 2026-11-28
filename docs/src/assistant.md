@@ -619,6 +619,11 @@ in the `[llm]` section to say so. Left unset, a closed model is **refused**, bec
 open-weights provider that also proxies one applies the model owner's policy to it rather than
 its own, and the two sit one line apart in the same catalogue.
 
+Other people's records are stricter still. The assistant reads them only on a seat whose provider
+you have checked retains nothing: set `zero_retention = true` on that seat. Left unset, the
+assistant has no way to look anyone up, and a role pointed at a different endpoint loses the
+setting until you state it again (`people.md` § The assistant).
+
 ## One model per job, chosen by measurement
 
 There is no single model behind all of this. Jobs differ in what they actually demand, so

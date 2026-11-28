@@ -1735,6 +1735,9 @@ pub enum PersonUndo {
         mention_id: String,
         person_id: String,
     },
+    Fact {
+        fact_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1987,6 +1990,8 @@ impl AssistantProposal {
                 Some(month) => format!("Set the goals for {month}"),
                 None => "Set the month's goals".to_string(),
             },
+            // The person's id is opaque; the rationale names them (ruling 128).
+            "person.fact" => "Record a fact about someone".to_string(),
             other => other.to_string(),
         }
     }
@@ -2144,6 +2149,13 @@ impl AssistantProposal {
                 let goals = self.args.get("goals")?.as_array()?;
                 let lines: Vec<&str> = goals.iter().filter_map(|g| g.as_str()).collect();
                 return (!lines.is_empty()).then(|| lines.join("\n"));
+            }
+            "person.fact" => {
+                let line = arg("line")?;
+                return Some(match (arg("quote"), arg("source")) {
+                    (Some(q), Some(s)) => format!("{line}\nFrom {s}: \"{q}\""),
+                    _ => format!("{line}\nAs you said in chat"),
+                });
             }
             _ => {}
         }
@@ -2401,6 +2413,30 @@ mod proposal_tests {
             created_at: "2026-09-10T00:00:00Z".into(),
             decision: None,
         }
+    }
+
+    #[test]
+    fn a_fact_card_shows_the_line_and_what_it_cites() {
+        let cited = proposal(
+            "person.fact",
+            serde_json::json!({
+                "person_id": "so", "kind": "work_or_school", "line": "Starts at the clinic",
+                "as_of": "2026-11-19", "quote": "starts at the clinic", "source": "journal:2026-11-19",
+            }),
+        );
+        assert_eq!(cited.summary(), "Record a fact about someone");
+        assert_eq!(
+            cited.detail().as_deref(),
+            Some("Starts at the clinic\nFrom journal:2026-11-19: \"starts at the clinic\"")
+        );
+        let said = proposal(
+            "person.fact",
+            serde_json::json!({ "person_id": "so", "line": "Tall, glasses" }),
+        );
+        assert_eq!(
+            said.detail().as_deref(),
+            Some("Tall, glasses\nAs you said in chat")
+        );
     }
 
     #[test]

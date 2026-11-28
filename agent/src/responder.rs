@@ -48,15 +48,20 @@ fn client_for<'a>(
     batch: &'a dyn LlmClient,
     question: &AssistantQuestionAskedPayload,
 ) -> &'a dyn LlmClient {
+    if on_interactive(question) {
+        interactive
+    } else {
+        batch
+    }
+}
+
+/// The seat choice [`client_for`] makes, for what else follows the seat.
+fn on_interactive(question: &AssistantQuestionAskedPayload) -> bool {
     let ritual = question
         .prompt_name
         .as_deref()
         .is_some_and(rituals::is_ritual);
-    if question.scheduled && !ritual {
-        batch
-    } else {
-        interactive
-    }
+    !question.scheduled || ritual
 }
 
 /// Answer questions until interrupted.
@@ -66,6 +71,9 @@ pub struct Responder<'a> {
     pub llm: &'a dyn LlmClient,
     /// Answers questions nobody is waiting on. See [`client_for`].
     pub batch: &'a dyn LlmClient,
+    /// Whether each seat may read other people's records (ruling 107).
+    pub interactive_zero_retention: bool,
+    pub batch_zero_retention: bool,
     pub writer: &'a EventWriter,
     pub retrievers: Retrievers<'a>,
     /// Questions older than this are closed without a model call. See
@@ -401,7 +409,14 @@ impl Responder<'_> {
                 return;
             }
         };
-        let session = session.with_calendar_refresh(self.calendar);
+        let zero_retention = if on_interactive(&question) {
+            self.interactive_zero_retention
+        } else {
+            self.batch_zero_retention
+        };
+        let session = session
+            .with_calendar_refresh(self.calendar)
+            .with_people(zero_retention);
         let session = match self.retrievers.semantic {
             Some(s) => session.with_semantic_search(s),
             None => session,

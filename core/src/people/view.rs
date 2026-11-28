@@ -64,6 +64,10 @@ pub enum Undo {
         mention_id: String,
         person_id: String,
     },
+    /// Retracts a confirmed fact; the log keeps it.
+    Fact {
+        fact_id: String,
+    },
 }
 
 /// One line of "How this record was built".
@@ -254,6 +258,30 @@ pub(super) async fn contexts(
         .collect())
 }
 
+/// Where someone came up lately, newest first, for the assistant's recall (ruling 129).
+pub(super) async fn recent(
+    db: &Database,
+    id: &str,
+    n: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    let Some(p) = records::person(db, id).await? else {
+        return Ok(Vec::new());
+    };
+    let all = linked(db).await?;
+    let resolve = resolver(db).await?;
+    Ok(of(&p, &all, &resolve)
+        .into_iter()
+        .take(n)
+        .map(|l| {
+            serde_json::json!({
+                "date": l.date.map(|d| d.to_string()),
+                "kind": l.kind,
+                "line": l.line.trim(),
+            })
+        })
+        .collect())
+}
+
 /// The People tab: everyone, most recent interaction first, or the search's order for a query.
 pub async fn list(db: &Database, query: &str) -> Result<PeopleList, String> {
     let everyone = records::everyone(db).await?;
@@ -385,6 +413,16 @@ pub async fn person(db: &Database, id: &str) -> Result<Option<PersonView>, Strin
             }
         })
         .collect();
+    for f in &p.facts {
+        decisions.push(Decision {
+            text: format!("\"{}\" is a fact about them", f.line),
+            by: "you".to_string(),
+            guessed: false,
+            undo: Undo::Fact {
+                fact_id: f.fact_id.clone(),
+            },
+        });
+    }
     for a in &p.addresses {
         decisions.push(Decision {
             text: format!("{a} is their address"),
@@ -519,6 +557,12 @@ pub async fn undo(writer: &EventWriter, undo: &Undo) -> Result<(), String> {
                 &x,
             )
             .await
+        }
+        Undo::Fact { fact_id } => {
+            let p = super::FactRetractedPayload {
+                fact_id: fact_id.clone(),
+            };
+            append(writer, EventType::FactRetracted, fact_id, &p).await
         }
     }
 }
