@@ -7,10 +7,7 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 ## ▶ NEXT ACTION — [0134] the assistant's person lookup and fact proposals (`tasks.md`)
 Code is in `5e9598c` (local clippy clean for core/server/agent). Left: CI on PR #10, then set
 `zero_retention` on dev's checked seat, deploy to dev, and trial a lookup and a cited fact.
-⛔ Builds here are blocked by `disk-guard` until `C:` is over 5 GiB free (see Waiting on him).
 **Dev credits and dev actions are approved per session**; ask again at the start.
-UI: the static mock (`dx build` + a file server) beats `dx serve` for captures; drive
-Playwright's bundled Chromium over CDP, three self-review passes before he sees it (his rule).
 The box and the S9: MagicDNS fails inside WSL; use tailnet IPs (`tailscale status`).
 Judgment calls: overlay `DECISION_LOG_2026-11-27.md` (both sessions).
 ⛔ Order: server before any client (`server/src/routes/sync.rs` refuses unknown event types).
@@ -21,12 +18,11 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 
 ⛔ Live is the pause: every live step waits for his go, one at a time. [0117]'s logcat watch is for
 the next dev APK on the S9 (the dev phone), never the release on his daily phone.
-⛔ **Never `cargo build`/`test` on this box** (`project-dev-machines-and-build-limits`); fmt, clippy
-and check in a capped cgroup are fine, and the mock demo page is the one build exception.
+⛔ **Never `cargo build`/`test` here** (`project-dev-machines-and-build-limits`); capped clippy/check and the mock demo are fine.
 
 ## ⛔ Waiting on him
-- **Compact the WSL disk** (a full `C:` froze WSL on 11-27): `wsl --shutdown`, then
-  `wsl --manage Ubuntu-24.04 --compact` in Windows PowerShell; returns ~44 GB to `C:`.
+- **Compact the WSL disk** (a full `C:` froze WSL on 11-27; `disk-guard` blocks builds until then):
+  `wsl --shutdown`, then `wsl --manage Ubuntu-24.04 --compact` in Windows PowerShell.
 - **[0127] Google Cloud setup, walked through live** (deferred 11-27): overlay `SETUP.md` § Google Calendar.
 - **[0132] on the S9:** answer the 2 people questions left there (dev data), when he chooses.
 - **[0124] prompt texts:** the evening, weekly and monthly prompts in `planning/rituals.rs` are mine.
