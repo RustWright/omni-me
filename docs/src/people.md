@@ -144,6 +144,12 @@ A journal source carries its own date. A task or email source takes the fact's `
 because approval cannot read the record again. Each fact is listed in "How this record was
 built" with an Undo that retracts it.
 
+`people` has no catalogue entry, so `describe_type` cannot list `person.fact`. The lookup's
+result names the action again, and each recent mention carries its `source` in citation form,
+so a mention's line can be quoted as given. On dev the model missed the verb's description
+alone, invented an action name, and filed the fact as a belief instead. A seat without people
+never sees the action, not even in the list a mistyped `propose` returns.
+
 ## Mention ids
 
 A mention's id is the source, a stable hash of the line, and the name. Re-reading a line adds
