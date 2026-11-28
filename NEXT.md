@@ -5,7 +5,9 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
 ## ▶ NEXT ACTION — [0134] the assistant's person lookup and fact proposals (`tasks.md`)
-[0132] is built and runs on dev and the S9 (1.2.13-dev); its leftover is in `tasks.md`.
+Code is in `5e9598c` (local clippy clean for core/server/agent). Left: CI on PR #10, then set
+`zero_retention` on dev's checked seat, deploy to dev, and trial a lookup and a cited fact.
+⛔ Builds here are blocked by `disk-guard` until `C:` is over 5 GiB free (see Waiting on him).
 **Dev credits and dev actions are approved per session**; ask again at the start.
 UI: the static mock (`dx build` + a file server) beats `dx serve` for captures; drive
 Playwright's bundled Chromium over CDP, three self-review passes before he sees it (his rule).
@@ -23,6 +25,8 @@ the next dev APK on the S9 (the dev phone), never the release on his daily phone
 and check in a capped cgroup are fine, and the mock demo page is the one build exception.
 
 ## ⛔ Waiting on him
+- **Compact the WSL disk** (a full `C:` froze WSL on 11-27): `wsl --shutdown`, then
+  `wsl --manage Ubuntu-24.04 --compact` in Windows PowerShell; returns ~44 GB to `C:`.
 - **[0127] Google Cloud setup, walked through live** (deferred 11-27): overlay `SETUP.md` § Google Calendar.
 - **[0132] on the S9:** answer the 2 people questions left there (dev data), when he chooses.
 - **[0124] prompt texts:** the evening, weekly and monthly prompts in `planning/rituals.rs` are mine.
