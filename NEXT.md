@@ -4,9 +4,9 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — not set: his pick (asked 11-28)
-[0134] is verified on dev (lookup → cited fact → Accept → Undo on the S9); what is left of it is
-live and his. Mine, unscheduled: [0137], [0138]. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
+## ▶ NEXT ACTION — [0133] the person view's remaining ways in (his pick, 11-28)
+[0134] is verified on dev; what is left of it is live and his. Mine, unscheduled: [0137], [0138];
+[0135] is the release blocker I recommended. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
 **Dev credits and dev actions are approved per session**; ask again at the start.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.
