@@ -342,6 +342,12 @@ struct ExclusionRow {
     person_id: String,
 }
 
+#[derive(SurrealValue)]
+struct FactDayRow {
+    id: String,
+    at: String,
+}
+
 /// One person's view, by any id that resolves to them.
 pub async fn person(db: &Database, id: &str) -> Result<Option<PersonView>, String> {
     let Some(p) = records::person(db, id).await? else {
@@ -441,10 +447,30 @@ pub async fn person(db: &Database, id: &str) -> Result<Option<PersonView>, Strin
             }
         })
         .collect();
+    // The day he accepted each fact, as an answered mention shows its day. Addresses store none.
+    let mut resp = db
+        .query("SELECT record::id(id) AS id, <string> recorded_at AS at FROM people_facts")
+        .await
+        .map_err(|e| e.to_string())?;
+    let accepted: HashMap<String, String> = resp
+        .take::<Vec<FactDayRow>>(0)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter_map(|r| {
+            let at = DateTime::parse_from_rfc3339(&r.at).ok()?;
+            Some((
+                r.id,
+                format!("you, {}", day(at.with_timezone(&Utc).date_naive())),
+            ))
+        })
+        .collect();
     for f in &p.facts {
         decisions.push(Decision {
             text: format!("\"{}\" is a fact about them", f.line),
-            by: "you".to_string(),
+            by: accepted
+                .get(&f.fact_id)
+                .cloned()
+                .unwrap_or_else(|| "you".to_string()),
             guessed: false,
             undo: Undo::Fact {
                 fact_id: f.fact_id.clone(),
@@ -668,5 +694,36 @@ mod tests {
         undo(&w, &v.decisions[0].undo).await.unwrap();
         let v = person(&db, "rc").await.unwrap().unwrap();
         assert!(v.decisions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_accepted_fact_shows_the_day_it_was_accepted() {
+        let db = crate::db::test_db().await;
+        let store = Arc::new(SurrealEventStore::new(db.clone()));
+        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PeopleProjection)]);
+        runner.init_all().await.unwrap();
+        let w = EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d");
+        let p = PersonAddedPayload {
+            person_id: "so".into(),
+            name: "Sarah Okafor".into(),
+            provisional: false,
+        };
+        append(&w, EventType::PersonAdded, "so", &p).await.unwrap();
+        let f = crate::people::FactRecordedPayload {
+            fact_id: "f1".into(),
+            person_id: "so".into(),
+            kind: FactKind::WorkOrSchool,
+            line: "Postdoc in my lab".into(),
+            as_of: "2026-10-01".parse().unwrap(),
+            cites: None,
+        };
+        append(&w, EventType::FactRecorded, "f1", &f).await.unwrap();
+
+        let v = person(&db, "so").await.unwrap().unwrap();
+        let today = format!("you, {}", day(Utc::now().date_naive()));
+        assert_eq!(
+            v.decisions[0].by, today,
+            "the day it was accepted, not its as_of"
+        );
     }
 }

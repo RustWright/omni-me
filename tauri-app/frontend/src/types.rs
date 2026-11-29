@@ -2162,7 +2162,11 @@ impl AssistantProposal {
             "person.fact" => {
                 let line = arg("line")?;
                 return Some(match (arg("quote"), arg("source")) {
-                    (Some(q), Some(s)) => format!("{line}\nFrom {s}: \"{q}\""),
+                    (Some(q), Some(s)) => {
+                        // Spaced as the record was (a ticket's columns); the check ignores spacing.
+                        let q = q.split_whitespace().collect::<Vec<_>>().join(" ");
+                        format!("{line}\nFrom {}: \"{q}\"", fact_source(s, arg("as_of")))
+                    }
                     _ => format!("{line}\nAs you said in chat"),
                 });
             }
@@ -2179,6 +2183,24 @@ impl AssistantProposal {
             })
             .collect();
         (!rendered.is_empty()).then(|| rendered.join("\n"))
+    }
+}
+
+/// A fact's citation as the person view's chip reads it: `email:<id>` as "email · 1 Nov".
+/// A journal source carries its own date; a task or email takes the fact's `as_of`, as core
+/// does. A kind this build does not know is shown verbatim rather than guessed at.
+fn fact_source(source: &str, as_of: Option<&str>) -> String {
+    let Some((kind, id)) = source.split_once(':') else {
+        return source.to_string();
+    };
+    let date = match kind {
+        "journal" => Some(id),
+        "email" | "task" => as_of,
+        _ => return source.to_string(),
+    };
+    match date.and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()) {
+        Some(d) => format!("{kind} · {}", d.format("%-d %b")),
+        None => kind.to_string(),
     }
 }
 
@@ -2436,8 +2458,25 @@ mod proposal_tests {
         assert_eq!(cited.summary(), "Record a fact about someone");
         assert_eq!(
             cited.detail().as_deref(),
-            Some("Starts at the clinic\nFrom journal:2026-11-19: \"starts at the clinic\"")
+            Some("Starts at the clinic\nFrom journal · 19 Nov: \"starts at the clinic\"")
         );
+        let email = proposal(
+            "person.fact",
+            serde_json::json!({
+                "person_id": "so", "line": "Flying to Toronto", "as_of": "2026-11-01",
+                "quote": "ET 552      ADDIS ABABA,\n   TORONTO ON", "source": "email:01ABCDEF",
+            }),
+        );
+        assert_eq!(
+            email.detail().as_deref(),
+            Some("Flying to Toronto\nFrom email · 1 Nov: \"ET 552 ADDIS ABABA, TORONTO ON\""),
+            "no raw id, and the record's column spacing collapsed"
+        );
+        let unknown = proposal(
+            "person.fact",
+            serde_json::json!({ "person_id": "so", "line": "x", "quote": "q", "source": "call:9" }),
+        );
+        assert_eq!(unknown.detail().as_deref(), Some("x\nFrom call:9: \"q\""));
         let said = proposal(
             "person.fact",
             serde_json::json!({ "person_id": "so", "line": "Tall, glasses" }),
