@@ -137,6 +137,9 @@ pub struct TurnRecord {
     /// True when the call came back as an error: a `list` that failed looked at
     /// nothing, whatever it asked for.
     pub failed: bool,
+    /// Records the call put in front of the model that its arguments do not name: the people a
+    /// `person` lookup by name returned. `read` names its record in its arguments.
+    pub read: Vec<(String, String)>,
     pub usage: Usage,
     pub latency: Duration,
 }
@@ -497,6 +500,7 @@ impl<'a> Session<'a> {
                     repeated: false,
                     refused: false,
                     failed: false,
+                    read: Vec::new(),
                     usage: reply.usage,
                     latency: reply.latency,
                 });
@@ -627,6 +631,19 @@ impl<'a> Session<'a> {
                 }
                 // A grounding warning rides on the card, in the one line it shows
                 // beside the change: the rationale the proposal is filed with.
+                // Whom a person lookup showed the model, so the answer can cite them (ruling 119).
+                let read: Vec<(String, String)> =
+                    if call.name == crate::people::assistant::PERSON_VERB {
+                        result["people"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|p| p["id"].as_str())
+                            .map(|id| ("person".to_string(), id.to_string()))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                 let mut arguments = call.arguments.clone();
                 if let (Some(warning), Some(rationale)) = (
                     result["warning"].as_str(),
@@ -640,6 +657,7 @@ impl<'a> Session<'a> {
                     repeated,
                     refused,
                     failed: result.get("error").is_some(),
+                    read,
                     usage: reply.usage,
                     latency: reply.latency,
                 });
@@ -690,6 +708,7 @@ impl<'a> Session<'a> {
                         repeated: false,
                         refused: false,
                         failed: false,
+                        read: Vec::new(),
                         usage: reply.usage,
                         latency: reply.latency,
                     });

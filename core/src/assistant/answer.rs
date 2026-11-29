@@ -25,31 +25,33 @@ impl From<&Usage> for AnswerUsage {
 
 /// The records a run actually opened, in the order it opened them.
 ///
-/// From the trace's `read` calls, never the prose, so a citation cannot be invented; deduped.
+/// From the trace's `read` calls and person lookups, never the prose, so a citation cannot be
+/// invented; a call that errored cites nothing. Deduped.
 /// `title` stays `None`: the client resolves the current title rather than a frozen copy.
 pub fn records_read(outcome: &Outcome) -> Vec<RecordRef> {
-    let mut seen = Vec::new();
+    let mut seen: Vec<RecordRef> = Vec::new();
     for turn in &outcome.trace {
-        if turn.verb.as_deref() != Some("read") {
+        // A call that came back as an error showed the model nothing to cite.
+        if turn.failed {
             continue;
         }
-        let (Some(kind), Some(id)) = (
+        let named = match (
+            turn.verb.as_deref(),
             turn.arguments.get("type").and_then(|v| v.as_str()),
             turn.arguments.get("id").and_then(|v| v.as_str()),
-        ) else {
-            continue;
+        ) {
+            (Some("read"), Some(kind), Some(id)) => Some((kind.to_string(), id.to_string())),
+            _ => None,
         };
-        if seen
-            .iter()
-            .any(|r: &RecordRef| r.kind == kind && r.id == id)
-        {
-            continue;
+        for (kind, id) in named.into_iter().chain(turn.read.iter().cloned()) {
+            if !seen.iter().any(|r| r.kind == kind && r.id == id) {
+                seen.push(RecordRef {
+                    kind,
+                    id,
+                    title: None,
+                });
+            }
         }
-        seen.push(RecordRef {
-            kind: kind.to_string(),
-            id: id.to_string(),
-            title: None,
-        });
     }
     seen
 }
@@ -227,6 +229,7 @@ mod tests {
             repeated: false,
             refused: false,
             failed: false,
+            read: Vec::new(),
             usage: Usage::default(),
             latency: Duration::from_millis(100),
         }
@@ -341,6 +344,27 @@ mod tests {
         );
         let p = answer_payload(&question(), "m2", None, &o);
         assert!(p.records_read.is_empty());
+    }
+
+    /// A read that errored showed nothing; a person lookup cites whom it returned.
+    #[test]
+    fn a_failed_read_is_not_cited_and_a_lookup_is() {
+        let failed = TurnRecord {
+            failed: true,
+            ..turn(Some("read"), json!({"type": "person", "id": "p1"}))
+        };
+        let lookup = TurnRecord {
+            read: vec![("person".into(), "p2".into())],
+            ..turn(Some("person"), json!({"name": "Sarah"}))
+        };
+        let o = outcome(StopReason::Answered, vec![failed, lookup]);
+        let p = answer_payload(&question(), "m2", None, &o);
+        let cited: Vec<_> = p
+            .records_read
+            .iter()
+            .map(|r| (r.kind.as_str(), r.id.as_str()))
+            .collect();
+        assert_eq!(cited, [("person", "p2")]);
     }
 
     #[test]
