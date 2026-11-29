@@ -1006,3 +1006,10 @@ title  = "A reply to the claim check's hidden note reached him"
 status = "todo"
 size   = "XS"
 ref    = "tasks.md § Bugs"
+
+[[task]]
+id     = "omni-me-0140"
+title  = "An answer's in-text name link is unseen on real data"
+status = "todo"
+size   = "XS"
+ref    = "tasks.md § Bugs"

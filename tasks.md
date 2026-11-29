@@ -114,6 +114,10 @@ builds follow them.
 
 ## Bugs
 
+- [0140] **An answer's in-text name link is unseen on real data** ([0133]): mock and tests only,
+  since real answers wrote a first name, not a full name or confirmed alias. Watch the first real one
+  that does, on the S9. [XS]
+
 - [0139] **A reply to the claim check's hidden note reached him** ("You're right — I should have
   just proposed…", after a lookup ended on an offer). Fixed in wording (`9e222cd`, `claims.rs`);
   unverified on a model. Check it at the next dev question that ends on an offer. [XS]
