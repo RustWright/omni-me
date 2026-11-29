@@ -82,6 +82,11 @@ builds follow them.
 
 ## Design calls — mine to propose before building
 
+- [0141] **People names can leak into public text, and nothing reliable stops it.** Twice on
+  11-28/29 a contact's name reached public `tasks.md`; the privacy guard's denylist covers no
+  contacts, and he ruled both a hand-kept list and hand review unreliable at seed-import scale.
+  Blocks the contacts seed import ([0115], [0134]). Candidates in overlay `DECISION_LOG_2026-11-28.md`. [M]
+
 - [0138] **A belief about someone else is refused only in the prompt** (102). On dev the model
   filed a contact's trip as a belief. No field separates "about him, citing a person" from "about
   that person"; propose a deterministic guard or accept prompt-only. [S]

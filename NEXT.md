@@ -7,7 +7,7 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 ## ▶ NEXT ACTION — the interactive items in "Waiting on him", together (his call, 11-29)
 His words: "finally start addressing all the interactive tasks I've been putting off". Open by
 asking him the order; a process he runs himself is walked through live, one step at a time.
-Mine, unscheduled after that: [0135] (release blocker), [0138], [0139].
+Mine after that: [0135] (release blocker), [0138], [0139]. ⛔ No contacts seed import before [0141].
 **Dev credits and dev actions are approved per session**; ask again at the start.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.

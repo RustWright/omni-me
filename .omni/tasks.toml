@@ -1013,3 +1013,10 @@ title  = "An answer's in-text name link is unseen on real data"
 status = "todo"
 size   = "XS"
 ref    = "tasks.md § Bugs"
+
+[[task]]
+id     = "omni-me-0141"
+title  = "People names can leak into public text"
+status = "todo"
+size   = "M"
+ref    = "tasks.md § Design calls"
