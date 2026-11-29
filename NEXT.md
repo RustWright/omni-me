@@ -4,9 +4,10 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — not set: his pick
-[0133] and [0137] are done (S9, 1.2.16-dev). Mine, unscheduled: [0135] (release blocker, my
-recommendation), [0138], [0139]. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
+## ▶ NEXT ACTION — the interactive items in "Waiting on him", together (his call, 11-29)
+His words: "finally start addressing all the interactive tasks I've been putting off". Open by
+asking him the order; a process he runs himself is walked through live, one step at a time.
+Mine, unscheduled after that: [0135] (release blocker), [0138], [0139].
 **Dev credits and dev actions are approved per session**; ask again at the start.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.
