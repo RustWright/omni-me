@@ -989,7 +989,7 @@ ref    = "tasks.md § Bugs"
 [[task]]
 id     = "omni-me-0137"
 title  = "A fact card shows its source as a raw id"
-status = "todo"
+status = "done"
 size   = "S"
 ref    = "tasks.md § Bugs"
 

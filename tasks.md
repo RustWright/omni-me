@@ -118,10 +118,6 @@ builds follow them.
   just proposed…", after a lookup ended on an offer). Fixed in wording (`9e222cd`, `claims.rs`);
   unverified on a model. Check it at the next dev question that ends on an offer. [XS]
 
-- [0137] **A fact card shows its source as a raw id** (`From email:01M8…: "…"`, `types.rs`
-  `detail`), where the person view says "email · 1 Nov"; and a fact's line in "How this record
-  was built" has no date beside "you". Seen on the S9, 1.2.14-dev. [S]
-
 - [0135] **A new projection replays the whole log through every projection on first launch**
   (verified, `projection.rs` `catch_up` takes the oldest mark): 15 min on the dev agent when
   `people` arrived (11-27). Phones pay it on the release carrying [0129]; fix or accept first. On the
