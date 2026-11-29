@@ -65,9 +65,9 @@ builds follow them.
 - [0132] **Evening people questions: built** (`people::questions`, `components/people_questions.rs`;
   `docs/src/people.md` § Evening questions), on dev (`a4f5ba9`) and the S9 (1.2.13-dev). Left: his
   first real answers on the S9, and the summary's "People:" line seen at dev's next 19:00. [S]
-- [0133] **Person view and People tab: built** (`people::view`, `pages/people.rs`), three passes in
-  the mock render. Left: a name tapped in chat or a card, and the assistant's link (119's other two
-  ways in); the mentions list behind "Appears in"; one look on the S9 with real records. [S]
+- [0133] **Person view, People tab and the three ways in: built** (`docs/src/people.md` § Ways into
+  the person view), seen on the S9 with real records (1.2.15-dev). Left: one dev answer from a bare
+  lookup showing its chip, which needs agent `7615c1e` (lookups were never cited before it). [XS]
 - [0134] **Assistant person lookup and cited facts: verified on dev** (11-28, lookup to Undo on the
   S9). Left, his go: `zero_retention = true` on live's `[llm.interactive]` at the release (his
   provider check, 107), and the contacts seed import (105). [S]

@@ -4,9 +4,10 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0133] the person view's remaining ways in (his pick, 11-28)
-[0134] is verified on dev; what is left of it is live and his. Mine, unscheduled: [0137], [0138];
-[0135] is the release blocker I recommended. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
+## ▶ NEXT ACTION — [0133]'s last check, then his pick
+[0133] is built and seen on the S9 (1.2.15-dev). Left: one dev lookup answer on agent `dev-7615c1e`,
+to see its chip (a model run: his credit go). Then unset; mine: [0135] (release blocker), [0137],
+[0138]. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
 **Dev credits and dev actions are approved per session**; ask again at the start.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.
@@ -20,8 +21,7 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 ⛔ **Never `cargo build`/`test` here** (`project-dev-machines-and-build-limits`); capped clippy/check and the mock demo are fine.
 
 ## ⛔ Waiting on him
-- **[0134] doctorate card on the S9:** accept or decline "Holds a doctorate" (an inference from a
-  ticket's title). The trip fact was accepted and the belief declined under dev permission.
+- **[0134] doctorate card on the S9:** accept or decline it (inferred from a ticket's title).
 - **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
   check, 107), and the contacts seed import (105).
 - **[0127] Google Cloud setup, walked through live** (deferred 11-27): overlay `SETUP.md` § Google
