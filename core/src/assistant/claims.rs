@@ -75,7 +75,7 @@ pub fn follow_through(phrase: &str) -> String {
         "You wrote {phrase:?}, but nothing was proposed, so the user has nothing to accept. \
          A proposal does not act on its own: the user accepts or declines it, so there is no \
          need to ask first. If they asked for the change, propose it now with the propose \
-         tool; otherwise say plainly why you cannot."
+         tool. If they did not, write your answer to them again without the offer. {UNSEEN}"
     )
 }
 
@@ -84,9 +84,13 @@ pub fn correction(phrase: &str) -> String {
     format!(
         "Your reply says {phrase:?}, but you proposed nothing in this run, so nothing has \
          changed. If the user asked for a change, propose it now. If not, rewrite your reply \
-         so it does not say anything was done."
+         so it does not say anything was done. {UNSEEN}"
     )
 }
+
+/// The user never sees these notes, so a reply to one reads as an answer to nothing he said.
+const UNSEEN: &str = "The user cannot see this note: do not mention it, apologise, or reply \
+                      to it. Write only what they should read.";
 
 #[cfg(test)]
 mod tests {
@@ -115,5 +119,12 @@ mod tests {
             announced_change("Shall I propose creating this as a new routine in the app?"),
             Some("shall i propose")
         );
+    }
+
+    #[test]
+    fn both_notes_say_the_user_cannot_see_them() {
+        for note in [correction("i've added"), follow_through("shall i add")] {
+            assert!(note.contains(UNSEEN), "{note}");
+        }
     }
 }

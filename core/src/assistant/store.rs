@@ -278,6 +278,22 @@ pub async fn citation_titles(
     }
     let mut out = std::collections::HashMap::new();
     for (kind, ids) in by_kind {
+        // People are not catalogued (ruling 107), so a person chip is named here.
+        if kind == "person" {
+            if !config.enabled(crate::config::Feature::People) {
+                continue;
+            }
+            for id in ids {
+                match crate::people::records::person(db, &id).await {
+                    Ok(Some(p)) => {
+                        out.insert((kind.to_string(), id), p.name);
+                    }
+                    Ok(None) => {}
+                    Err(e) => tracing::warn!(error = %e, "person citation left unnamed"),
+                }
+            }
+            continue;
+        }
         let Some(entry) = super::catalog::lookup(config, kind) else {
             continue;
         };
