@@ -65,9 +65,6 @@ builds follow them.
 - [0132] **Evening people questions: built** (`people::questions`, `components/people_questions.rs`;
   `docs/src/people.md` § Evening questions), on dev (`a4f5ba9`) and the S9 (1.2.13-dev). Left: his
   first real answers on the S9, and the summary's "People:" line seen at dev's next 19:00. [S]
-- [0133] **Person view, People tab and the three ways in: built** (`docs/src/people.md` § Ways into
-  the person view), seen on the S9 with real records (1.2.15-dev). Left: one dev answer from a bare
-  lookup showing its chip, which needs agent `7615c1e` (lookups were never cited before it). [XS]
 - [0134] **Assistant person lookup and cited facts: verified on dev** (11-28, lookup to Undo on the
   S9). Left, his go: `zero_retention = true` on live's `[llm.interactive]` at the release (his
   provider check, 107), and the contacts seed import (105). [S]
@@ -116,6 +113,10 @@ builds follow them.
   and a `BudgetProjection` bump. Without the type, the action is undiscoverable. [M]
 
 ## Bugs
+
+- [0139] **A reply to the claim check's hidden note reached him** ("You're right — I should have
+  just proposed…", after a lookup ended on an offer). Fixed in wording (`9e222cd`, `claims.rs`);
+  unverified on a model. Check it at the next dev question that ends on an offer. [XS]
 
 - [0137] **A fact card shows its source as a raw id** (`From email:01M8…: "…"`, `types.rs`
   `detail`), where the person view says "email · 1 Nov"; and a fact's line in "How this record

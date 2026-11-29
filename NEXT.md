@@ -4,10 +4,9 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0133]'s last check, then his pick
-[0133] is built and seen on the S9 (1.2.15-dev). Left: one dev lookup answer on agent `dev-7615c1e`,
-to see its chip (a model run: his credit go). Then unset; mine: [0135] (release blocker), [0137],
-[0138]. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
+## ▶ NEXT ACTION — not set: his pick
+[0133] is done (S9, 1.2.15-dev; a bare lookup now cites its person). Mine, unscheduled: [0135]
+(release blocker), [0137], [0138]. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
 **Dev credits and dev actions are approved per session**; ask again at the start.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.

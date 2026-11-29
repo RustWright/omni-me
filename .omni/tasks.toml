@@ -888,7 +888,7 @@ blocked_by = ["omni-me-0131"]
 [[task]]
 id     = "omni-me-0133"
 title  = "Person view and People tab"
-status = "todo"
+status = "done"
 size   = "M"
 ref    = "tasks.md § Cycle 6"
 blocked_by = ["omni-me-0130"]
@@ -999,3 +999,10 @@ title  = "A belief about someone else is refused only in the prompt"
 status = "todo"
 size   = "S"
 ref    = "tasks.md § Design calls"
+
+[[task]]
+id     = "omni-me-0139"
+title  = "A reply to the claim check's hidden note reached him"
+status = "todo"
+size   = "XS"
+ref    = "tasks.md § Bugs"
