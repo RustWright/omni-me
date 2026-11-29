@@ -5235,7 +5235,9 @@ pub async fn invoke_person_undo(undo: crate::types::PersonUndo) -> Result<(), St
 /// The design's own people (`design/0102/` § 3), so the render can be held against it.
 #[cfg(feature = "mock")]
 mod mock_people {
-    use crate::types::{FactLine, PeopleList, PersonDecision, PersonRow, PersonUndo, PersonView};
+    use crate::types::{
+        FactLine, MentionLine, PeopleList, PersonDecision, PersonRow, PersonUndo, PersonView,
+    };
     use std::cell::RefCell;
 
     thread_local! {
@@ -5250,6 +5252,11 @@ mod mock_people {
             about: Some(about.into()),
             last: Some(last.into()),
         }
+    }
+
+    /// A cited person's name, as `citation_titles` resolves it.
+    pub fn name(id: &str) -> Option<String> {
+        rows().into_iter().find(|r| r.id == id).map(|r| r.name)
     }
 
     fn rows() -> Vec<PersonRow> {
@@ -5403,12 +5410,54 @@ mod mock_people {
             last: Some(last.into()),
             facts,
             appears: Some(appears.into()),
+            mentions: mentions(id),
             decisions,
         })
     }
 
     pub fn undo(undo: &PersonUndo) {
         UNDONE.with(|u| u.borrow_mut().push(undo.clone()));
+    }
+
+    /// Behind "Appears in", newest first, as many as its count says: Robert's 14 emails and
+    /// 3 journal entries, so the expanded view shows the length and wrapping a real one would.
+    fn mentions(id: &str) -> Vec<MentionLine> {
+        let m = |source: &str, line: &str| MentionLine {
+            source: source.into(),
+            line: line.into(),
+        };
+        if id == "rc" {
+            let weekly = (1..=10).map(|n| MentionLine {
+                source: format!("email · {} Sep", 30 - 2 * n),
+                line: "Re: Northwind / lab weekly sync".into(),
+            });
+            [
+                m("email · 16 Nov", "Re: masters reference"),
+                m("email · 14 Nov", "Robert Chen <rchen@northwind.example>"),
+                m("email · 3 Nov", "Northwind Labs: intro call next week?"),
+                m(
+                    "journal · 30 Oct",
+                    "Coffee with Bobby, he offered to write me a masters reference.",
+                ),
+                m(
+                    "journal · 21 Oct",
+                    "Bobby's talk at the seminar was the clearest of the day.",
+                ),
+                m(
+                    "email · 3 Oct",
+                    "Robert Chen, Senior Engineer, Northwind Labs",
+                ),
+                m(
+                    "journal · 2 Oct",
+                    "Met Bob through Dr. Lee at the poster session.",
+                ),
+            ]
+            .into_iter()
+            .chain(weekly)
+            .collect()
+        } else {
+            vec![m("journal · 19 Nov", "Lunch with Sarah.")]
+        }
     }
 }
 
@@ -5860,6 +5909,34 @@ mod mock_assistant {
         }
     }
 
+    /// The person.fact card, from an answer that read Robert Chen (rulings 119, 128).
+    fn fact_proposal(thread_id: &str, message_id: &str, at: String) -> AssistantProposal {
+        AssistantProposal {
+            proposal_id: next_id("mock-proposal"),
+            thread_id: thread_id.to_string(),
+            message_id: message_id.to_string(),
+            action: "person.fact".into(),
+            args: serde_json::json!({
+                "person_id": "rc",
+                "kind": "work_or_school",
+                "line": "Offered to write a masters reference",
+                "as_of": "2026-10-30",
+                "quote": "he offered to write me a masters reference",
+                "source": "journal:2026-10-30",
+            }),
+            rationale: "Your journal says he offered, and it is not on his page yet.".into(),
+            reversible: true,
+            created_at: at,
+            decision: None,
+        }
+    }
+
+    /// Names Robert in full and by his alias, both linked since the answer read him, and
+    /// Sarah, who stays plain text because it did not.
+    const PERSON_ANSWER: &str = "Robert Chen offered to write your masters reference: you wrote \
+         on 30 Oct that Bobby would do it after the poster session. Sarah was at that lunch \
+         too. Robert's last email, on 16 Nov, was about the reference.";
+
     /// Questions that share no content word with the record that answers them.
     /// Each record is the one `bge-small-en-v1.5` ranked first over the search
     /// demo's corpus; the answer sentences are written, not generated.
@@ -6020,9 +6097,16 @@ mod mock_assistant {
                 // "plan" proposes a day plan; asking again re-plans, swapping the first two
                 // blocks, so the superseded card and the moved marks are reachable.
                 let plans = !refuses && !demo && lower.contains("plan");
+                // "robert" reads a person (ruling 119's links) and proposes a fact about him.
+                let person = !refuses && !plans && !demo && lower.contains("robert");
                 let proposes = !refuses
                     && !plans
+                    && !person
                     && (lower.contains("note") || (demo && lower.contains("remind")));
+                if person {
+                    let p = fact_proposal(&q.thread_id, &answer_id, now());
+                    PROPOSALS.with(|list| list.borrow_mut().push(p));
+                }
                 if plans {
                     let p = plan_proposal(&q.thread_id, &answer_id);
                     PROPOSALS.with(|list| list.borrow_mut().push(p));
@@ -6033,6 +6117,7 @@ mod mock_assistant {
                     PROPOSALS.with(|list| list.borrow_mut().push(p));
                 }
                 let text = match (demo, refuses, proposes) {
+                    (false, ..) if person => PERSON_ANSWER.to_string(),
                     (false, ..) => format!("This is mock data — no model ran. You asked: “{asked}”"),
                     (true, true, _) => DEMO_REFUSES.to_string(),
                     (true, false, true) => {
@@ -6056,9 +6141,10 @@ mod mock_assistant {
                     verbs: Some(vec!["search".into(), "read".into()]),
                     // A demo answer cites only when it drew on a record.
                     records_read: (!demo || proposes).then(|| {
+                        let (kind, id) = if person { ("person", "rc") } else { ("note", "mock-note-1") };
                         vec![RecordCitation {
-                            kind: "note".into(),
-                            id: "mock-note-1".into(),
+                            kind: kind.into(),
+                            id: id.into(),
                             title: None,
                         }]
                     }),
@@ -6113,12 +6199,15 @@ mod mock_assistant {
         static GRANTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
-    /// A journal entry's handle is its date, which is also its id. Other kinds stay
-    /// unresolved, so the demo shows both a titled chip and the kind fallback.
+    /// A journal entry's handle is its date, which is also its id; a person is named from the
+    /// mock People. Other kinds stay unresolved, so the demo shows the kind fallback too.
     pub fn citation_titles(refs: Vec<(String, String)>) -> Vec<(String, String, String)> {
         refs.into_iter()
-            .filter(|(kind, _)| kind == "journal")
-            .map(|(kind, id)| (kind, id.clone(), id))
+            .filter_map(|(kind, id)| match kind.as_str() {
+                "journal" => Some((kind, id.clone(), id)),
+                "person" => super::mock_people::name(&id).map(|name| (kind, id, name)),
+                _ => None,
+            })
             .collect()
     }
 

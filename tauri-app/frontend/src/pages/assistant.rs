@@ -624,10 +624,12 @@ fn BeliefCard(belief: Belief) -> Element {
                 div { class: "flex flex-wrap gap-1 items-center",
                     span { class: "text-obsidian-text-muted text-xs", "From:" }
                     for cite in belief.evidence.iter() {
-                        span {
+                        crate::citations::CitationChip {
                             key: "{cite.kind}-{cite.id}",
-                            class: "text-obsidian-text-muted text-xs px-1.5 py-0.5 rounded bg-obsidian-border/10",
-                            "{crate::money::text(&crate::citations::chip_label(&titles, &cite.kind, &cite.id, cite.title.as_ref()))}"
+                            kind: cite.kind.clone(),
+                            id: cite.id.clone(),
+                            label: crate::money::text(&crate::citations::chip_label(&titles, &cite.kind, &cite.id, cite.title.as_ref())),
+                            named: titles.contains_key(&(cite.kind.clone(), cite.id.clone())),
                         }
                     }
                 }
@@ -1014,6 +1016,17 @@ fn MessageBubble(message: AssistantMessage) -> Element {
             .map(|c| (c.kind.clone(), c.id.clone()))
             .collect(),
     );
+    let read_people = crate::citations::use_person_names(
+        citations
+            .iter()
+            .filter(|c| c.kind == "person")
+            .map(|c| c.id.clone())
+            .collect(),
+    );
+    let pieces = crate::citations::link_people(
+        &crate::money::text(message.text.as_deref().unwrap_or_default()),
+        if is_user { &[][..] } else { &read_people[..] },
+    );
 
     rsx! {
         div { class: "flex flex-col gap-1",
@@ -1030,18 +1043,34 @@ fn MessageBubble(message: AssistantMessage) -> Element {
                 if let Some(note) = failure.clone() {
                     span { class: "text-obsidian-text-muted italic", "{note}" }
                 } else {
-                    "{crate::money::text(message.text.as_deref().unwrap_or_default())}"
+                    for (i, piece) in pieces.into_iter().enumerate() {
+                        {match piece {
+                            crate::citations::Piece::Text(t) => rsx! { span { key: "{i}", "{t}" } },
+                            crate::citations::Piece::Person { id, text } => rsx! {
+                                span {
+                                    key: "{i}",
+                                    role: "link",
+                                    tabindex: "0",
+                                    class: "text-obsidian-accent underline decoration-obsidian-accent/40 underline-offset-2 cursor-pointer active:opacity-60",
+                                    onclick: move |_| crate::citations::open_person(id.clone()),
+                                    "{text}"
+                                }
+                            },
+                        }}
+                    }
                 }
             }
 
             if !is_user && !citations.is_empty() {
-                div { class: "self-start flex flex-wrap gap-1 pl-1",
+                div { class: "self-start flex flex-wrap items-center gap-1 pl-1",
                     span { class: "text-obsidian-text-muted text-xs", "From:" }
                     for cite in citations.iter() {
-                        span {
+                        crate::citations::CitationChip {
                             key: "{cite.kind}-{cite.id}",
-                            class: "text-obsidian-text-muted text-xs px-1.5 py-0.5 rounded bg-obsidian-border/10",
-                            "{crate::money::text(&crate::citations::chip_label(&titles, &cite.kind, &cite.id, cite.title.as_ref()))}"
+                            kind: cite.kind.clone(),
+                            id: cite.id.clone(),
+                            label: crate::money::text(&crate::citations::chip_label(&titles, &cite.kind, &cite.id, cite.title.as_ref())),
+                            named: titles.contains_key(&(cite.kind.clone(), cite.id.clone())),
                         }
                     }
                 }

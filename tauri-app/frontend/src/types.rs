@@ -1767,7 +1767,16 @@ pub struct PersonView {
     #[serde(default)]
     pub appears: Option<String>,
     #[serde(default)]
+    pub mentions: Vec<MentionLine>,
+    #[serde(default)]
     pub decisions: Vec<PersonDecision>,
+}
+
+/// One place they came up, behind "Appears in". Mirror of `core::people::view::MentionLine`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MentionLine {
+    pub source: String,
+    pub line: String,
 }
 
 /// The evening people questions. Mirror of `core::people::questions::Questions`.

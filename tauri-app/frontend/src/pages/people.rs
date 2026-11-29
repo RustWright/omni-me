@@ -14,6 +14,22 @@ pub fn PeoplePage() -> Element {
     let sync_epoch = use_sync_epoch();
     let mut query = use_signal(String::new);
     let mut open = use_signal(|| None::<String>);
+
+    // A name tapped in chat or on a card lands on that person (ruling 119).
+    let mut nav_intent = crate::use_nav_intent();
+    use_effect(move || {
+        // Snapshot before any .set(): a read guard held across a write to the same signal deadlocks.
+        let intent = nav_intent.read().clone();
+        if let Some(crate::NavIntent::Person { id }) = intent {
+            nav_intent.set(None);
+            open.set(Some(id));
+        }
+    });
+    crate::use_page_back(
+        move || u32::from(open.read().is_some()),
+        move || open.set(None),
+    );
+
     let list = use_resource(move || {
         let _ = sync_epoch.read();
         let q = query.read().clone();
@@ -121,6 +137,7 @@ fn Person(id: String, on_back: EventHandler<()>) -> Element {
     let sync_epoch = use_sync_epoch();
     let mut reread = use_signal(|| 0u32);
     let mut built_open = use_signal(|| false);
+    let mut appears_open = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let view = use_resource({
         let id = id.clone();
@@ -201,7 +218,26 @@ fn Person(id: String, on_back: EventHandler<()>) -> Element {
         }
 
         if let Some(appears) = v.appears.clone() {
-            p { class: "text-sm text-obsidian-text-muted mt-6", "{appears}" }
+            button {
+                class: "w-full flex justify-between items-baseline text-sm text-obsidian-text mt-6 py-2 border-t border-obsidian-border/20 active:opacity-60",
+                "aria-expanded": "{appears_open}",
+                onclick: move |_| appears_open.toggle(),
+                span { "{appears}" }
+                span { class: "text-obsidian-text-muted", if appears_open() { "⌄" } else { "›" } }
+            }
+            if appears_open() {
+                ul { class: "flex flex-col gap-2 mb-2",
+                    for (i, m) in v.mentions.iter().enumerate() {
+                        li { key: "{i}", class: "flex items-baseline justify-between gap-3",
+                            // Muted: the line as written where they came up, not something he confirmed.
+                            span { class: "text-sm text-obsidian-text-muted min-w-0 break-words", "{m.line}" }
+                            span { class: "text-[11px] text-obsidian-text-muted shrink-0 px-1.5 rounded border border-obsidian-border/30",
+                                "{m.source}"
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if !v.decisions.is_empty() {

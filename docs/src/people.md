@@ -150,6 +150,22 @@ so a mention's line can be quoted as given. On dev the model missed the verb's d
 alone, invented an action name, and filed the fact as a belief instead. A seat without people
 never sees the action, not even in the list a mistyped `propose` returns.
 
+## Ways into the person view
+
+Ruling 119 names three: the People tab, a name tapped in chat or on a card, and the assistant
+answering with a link. The link is the citation chip: an answer that used `person` cites them,
+and the chip shows their name and opens their view. A fact card says who it is about the same
+way, since its own text never names them.
+
+In an answer's text, a name links only when that answer read the person, and only as their full
+name or an alias he confirmed. Matching every name on file would guess between two people who
+share a first name, which ruling 103 refuses for email. Matching a part of a name would link a
+shared surname to the wrong relative. A name two read people share links neither; the chip
+still does.
+
+"Appears in" expands to every mention it counts, newest first, as written where they came up.
+Those lines are muted, because they are someone's words, not facts he confirmed.
+
 ## Mention ids
 
 A mention's id is the source, a stable hash of the line, and the name. Re-reading a line adds

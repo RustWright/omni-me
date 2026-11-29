@@ -330,6 +330,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_person_citation_chip_is_named() {
+        let (db, w) = harness().await;
+        sarah(&w).await;
+        let config = crate::config::ResolvedConfig::new(Default::default(), Default::default());
+        let refs = [
+            ("person".to_string(), "so".to_string()),
+            ("person".to_string(), "gone".to_string()),
+        ];
+        let titles = crate::assistant::store::citation_titles(&db, &config, &refs)
+            .await
+            .unwrap();
+        assert_eq!(titles.len(), 1);
+        assert_eq!(
+            titles[&("person".to_string(), "so".to_string())],
+            "Sarah Okafor"
+        );
+    }
+
+    #[tokio::test]
     async fn a_recent_line_cites_as_the_lookup_gives_it() {
         let (db, w) = harness().await;
         sarah(&w).await;

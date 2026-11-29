@@ -36,12 +36,24 @@ pub fn GenericProposalCard(proposal: AssistantProposal, on_decided: EventHandler
     let summary = proposal.summary();
     let detail = proposal.detail();
     let evidence = proposal.evidence();
+    // Whom a fact is about: the card's own text never names them (ruling 128), so it is
+    // resolved here, and tapping it opens their view (ruling 119).
+    let about = (proposal.action == "person.fact")
+        .then(|| proposal.args.get("person_id").and_then(|v| v.as_str()))
+        .flatten()
+        .map(str::to_string);
     let titles = crate::citations::use_citation_titles(
         evidence
             .iter()
             .map(|c| (c.kind.clone(), c.id.clone()))
+            .chain(about.iter().map(|id| ("person".to_string(), id.clone())))
             .collect(),
     );
+    let about = about.and_then(|id| {
+        titles
+            .get(&("person".to_string(), id.clone()))
+            .map(|name| (id, name.clone()))
+    });
     let cites_evidence = proposal.cites_evidence();
     // Resolved to a finished sentence up front. Any value at all means settled,
     // including one a newer build wrote that this one cannot name.
@@ -86,6 +98,16 @@ pub fn GenericProposalCard(proposal: AssistantProposal, on_decided: EventHandler
     rsx! {
         div { class: "rounded-md border border-obsidian-border/20 bg-obsidian-sidebar px-3 py-3 flex flex-col gap-2",
             div { class: "text-obsidian-text text-sm font-medium", "{crate::money::text(&summary)}" }
+            if let Some((id, name)) = about {
+                div { class: "text-xs text-obsidian-text-muted",
+                    "About "
+                    button {
+                        class: "text-obsidian-accent active:opacity-60",
+                        onclick: move |_| crate::citations::open_person(id.clone()),
+                        "{name} ›"
+                    }
+                }
+            }
             div { class: "text-obsidian-text-muted text-xs italic", "{crate::money::text(&proposal.rationale)}" }
 
             if let Some(body) = detail {
@@ -109,10 +131,12 @@ pub fn GenericProposalCard(proposal: AssistantProposal, on_decided: EventHandler
                     div { class: "flex flex-wrap gap-1 items-center",
                         span { class: "text-obsidian-text-muted text-xs", "From:" }
                         for cite in evidence.iter() {
-                            span {
+                            crate::citations::CitationChip {
                                 key: "{cite.kind}-{cite.id}",
-                                class: "text-obsidian-text-muted text-xs px-1.5 py-0.5 rounded bg-obsidian-border/10",
-                                "{crate::money::text(&crate::citations::chip_label(&titles, &cite.kind, &cite.id, cite.title.as_ref()))}"
+                                kind: cite.kind.clone(),
+                                id: cite.id.clone(),
+                                label: crate::money::text(&crate::citations::chip_label(&titles, &cite.kind, &cite.id, cite.title.as_ref())),
+                                named: titles.contains_key(&(cite.kind.clone(), cite.id.clone())),
                             }
                         }
                     }

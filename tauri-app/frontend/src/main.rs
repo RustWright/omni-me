@@ -151,6 +151,8 @@ pub enum NavIntent {
         thread_id: Option<String>,
         draft: String,
     },
+    /// People: open this person's view (ruling 119's ways in from chat and cards).
+    Person { id: String },
 }
 
 /// A tab plus where in it to land.

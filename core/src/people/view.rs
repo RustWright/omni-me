@@ -94,7 +94,17 @@ pub struct PersonView {
     pub facts: Vec<FactLine>,
     /// "Appears in 14 emails, 3 journal entries".
     pub appears: Option<String>,
+    /// What `appears` counts, newest first.
+    pub mentions: Vec<MentionLine>,
     pub decisions: Vec<Decision>,
+}
+
+/// One place they came up, behind "Appears in".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MentionLine {
+    /// "email · 27 Nov", as a fact's source chip reads.
+    pub source: String,
+    pub line: String,
 }
 
 /// One answered mention, with the mention it answers.
@@ -369,6 +379,16 @@ pub async fn person(db: &Database, id: &str) -> Result<Option<PersonView>, Strin
             .collect();
         format!("Appears in {}", parts.join(", "))
     });
+    let mention_lines = mine
+        .iter()
+        .map(|l| MentionLine {
+            source: match l.date {
+                Some(d) => format!("{} · {}", l.kind, day(d)),
+                None => l.kind.clone(),
+            },
+            line: l.line.trim().to_string(),
+        })
+        .collect();
 
     let mut facts = p.facts.clone();
     facts.sort_by_key(|f| (f.kind != FactKind::Identifying, f.as_of));
@@ -488,6 +508,7 @@ pub async fn person(db: &Database, id: &str) -> Result<Option<PersonView>, Strin
         last,
         facts,
         appears,
+        mentions: mention_lines,
         decisions,
     }))
 }
@@ -629,12 +650,20 @@ mod tests {
         assert_eq!(v.decisions[0].text, "An email of 14 Nov linked to them");
         assert!(matches!(v.decisions[0].undo, Undo::Wrong { .. }));
         assert_eq!(v.appears.as_deref(), Some("Appears in 1 email"));
+        assert_eq!(
+            v.mentions,
+            vec![MentionLine {
+                source: "email · 14 Nov".into(),
+                line: "Robert Chen <rc@example.com>".into(),
+            }]
+        );
 
         undo(&w, &v.decisions[0].undo).await.unwrap();
         let v = person(&db, "rc").await.unwrap().unwrap();
         assert_eq!(v.decisions.len(), 1);
         assert_eq!(v.decisions[0].text, "An email of 14 Nov is not this person");
         assert!(v.appears.is_none(), "the guess is gone");
+        assert!(v.mentions.is_empty(), "and so is its line");
 
         undo(&w, &v.decisions[0].undo).await.unwrap();
         let v = person(&db, "rc").await.unwrap().unwrap();
