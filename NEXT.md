@@ -4,9 +4,9 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — not set: his pick
-[0133] is done (S9, 1.2.15-dev; a bare lookup now cites its person). Mine, unscheduled: [0135]
-(release blocker), [0137], [0138]. Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
+## ▶ NEXT ACTION — [0137] the fact card's readable source (his pick, 11-29)
+[0133] is done. Mine after it, unscheduled: [0135] (release blocker, my recommendation), [0138].
+Judgment calls: overlay `DECISION_LOG_2026-11-28.md`.
 **Dev credits and dev actions are approved per session**; ask again at the start.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.
