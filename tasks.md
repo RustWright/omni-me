@@ -48,11 +48,10 @@ builds follow them.
   15-minute read, `POST /calendar/refresh` before every planning answer, `calendar_read` status on
   the card and brief. Tested against Google's documented shapes only. Left: his Google Cloud setup
   and first real read (overlay `SETUP.md` § Google Calendar, walked through live). [USER]
-- [0128] **Live may OOM-loop on its next restart:** SurrealKV's startup compaction needed ~2.1 GB
-  on dev's 2.2 GB volume against a 1500m cap and looped forever (dev, 11-25; fixed by compacting a
-  copy off-box, `~/omni-dev-tools/state/dev-server-0128/`, old data kept as `_data.pre-0128`).
-  Live has the same cap, a 1.9 GB volume, and no restart since 11-22. Discussed at the live
-  release (his call): planned off-box compaction (~1.5 h downtime), a bigger box, or leave it. Never test on the box
+- [0128] **Live OOM-loops on restart:** SurrealKV's startup compaction needs ~2.1 GB against a
+  1500m cap. It happened on live 12-02 to 12-05 (13,073 restarts, then recovered alone); evidence
+  and his decision (12-06, held until he picks the time) in overlay `DECISION_LOG_2026-12-06.md`.
+  Any change to live's cap restarts live. Never test on the box
   (`feedback-no-memory-experiments-beside-live`). [S]
 - [0110] **People build:** mentions, facts, resolution, pickers and group cards (102–104), merge
   and unmerge reversible for every attached record from the first event, the person view and the
@@ -63,10 +62,10 @@ builds follow them.
   § Finding mentions): journal, task text, and person senders only (ruling 137, his call 11-27).
   On dev (`9f4acfc`). Left: a real journal name seen end to end; history at the seed import. [S]
 - [0132] **Evening people questions: built** (`people::questions`, `components/people_questions.rs`;
-  `docs/src/people.md` § Evening questions), on dev (`a4f5ba9`) and the S9 (1.2.13-dev). Left: his
-  first real answers on the S9, and the summary's "People:" line seen at dev's next 19:00. [S]
-- [0134] **Assistant person lookup and cited facts: verified on dev** (11-28, lookup to Undo on the
-  S9). Left, his go: `zero_retention = true` on live's `[llm.interactive]` at the release (his
+  `docs/src/people.md` § Evening questions), on dev (`a4f5ba9`) and the S9 (1.2.13-dev); he
+  answered the S9's questions (12-06). Left: the summary's "People:" line seen at a dev 19:00. [S]
+- [0134] **Assistant person lookup and cited facts: verified on dev** (11-28; his S9 cards cleared
+  12-06). Left, his go: `zero_retention = true` on live's `[llm.interactive]` at the release (his
   provider check, 107), and the contacts seed import (105). [S]
 
 ## Waiting on his decision
@@ -118,6 +117,14 @@ builds follow them.
   and a `BudgetProjection` bump. Without the type, the action is undiscoverable. [M]
 
 ## Bugs
+
+- [0142] **His phone counts 12 `dev_notification` documents due that live already purged** (his
+  report 12-04; live holds 3, none due). The device never applied some `document_purged` events:
+  not received (pull cursor) or not applied, unknown. Reproduce on dev and the S9 first. [M]
+- [0143] **Live restart-looped for 3.4 days and nothing alerted** ([0128]): health is checked only
+  at deploy. A restart count or uptime check belongs in the alerts. [S]
+- [0144] **A filed problem report waits unread until a session pulls `/feedback`**: his 12-04
+  report sat 2 days. It should reach him or a session without anyone asking. [S]
 
 - [0140] **An answer's in-text name link is unseen on real data** ([0133]): mock and tests only,
   since real answers wrote a first name, not a full name or confirmed alias. Watch the first real one
