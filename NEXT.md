@@ -31,9 +31,7 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 - **[0116] hub trial record (92):** how "acted" and "dismissed" are recorded is a design call.
 - **[0123] on live:** his go to seed places and set Settings → Planning (`tasks.md` [0123]).
 - **Public history:** an earlier public `NEXT.md` named part of his email and a contact. His call.
-- **R2 `dev/` folder:** delete it in the dashboard (dev's test run; dev's backup is off).
 - **[0115]:** held until [0109] lands; then his go for the seed import, hook wiring, LEARN feed.
-- **Calendar leftover (his, in Google):** delete the biweekly bookkeeping series that didn't stick.
 - [0013] is parked until a real blank delivery item appears in review; ask with it on screen.
 - **Promoting ~11 general feedback notes to `~/.claude/rules/`:** the always-loaded tier is at 318 of
   320 lines, so promotion means compressing something. His call on what.
