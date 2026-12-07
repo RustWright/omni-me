@@ -48,6 +48,9 @@ builds follow them.
   15-minute read, `POST /calendar/refresh` before every planning answer, `calendar_read` status on
   the card and brief. Tested against Google's documented shapes only. Left: his Google Cloud setup
   and first real read (overlay `SETUP.md` § Google Calendar, walked through live). [USER]
+  ⛔ No refresh token is minted before [0145], [0141] and the narrowest scope are done (his call, 12-07).
+- [0145] **Calendar data reaches any seat; people data only a ZDR one** (ruling 107): `session.rs`
+  gates people on `zero_retention`, nothing gates the calendar. Gate it the same way. [S]
 - [0128] **Live OOM-loops on restart:** SurrealKV's startup compaction needs ~2.1 GB against a
   1500m cap. It happened on live 12-02 to 12-05 (13,073 restarts, then recovered alone); evidence
   and his decision (12-06, held until he picks the time) in overlay `DECISION_LOG_2026-12-06.md`.

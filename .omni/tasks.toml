@@ -1041,3 +1041,10 @@ title  = "A filed problem report waits unread until a session pulls it"
 status = "todo"
 size   = "S"
 ref    = "tasks.md § Bugs"
+
+[[task]]
+id     = "omni-me-0145"
+title  = "Calendar data reaches any seat; people data only a ZDR one"
+status = "todo"
+size   = "S"
+ref    = "tasks.md § Cycle 6"
