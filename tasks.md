@@ -84,6 +84,10 @@ builds follow them.
 
 ## Design calls — mine to propose before building
 
+- [0146] **Ask why a planned block ran long or short** (his idea, 12-09): the block timer already
+  gives planned against actual. A short "why" (energy, distraction, interruptions, the method itself,
+  a bad estimate) fed to the weekly and monthly reviews would show why estimates miss. Shape open. [M]
+
 - [0141] **People names can leak into public text, and nothing reliable stops it.** Twice on
   11-28/29 a contact's name reached public `tasks.md`; the privacy guard's denylist covers no
   contacts, and he ruled both a hand-kept list and hand review unreliable at seed-import scale.

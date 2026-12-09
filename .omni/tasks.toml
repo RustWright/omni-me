@@ -1048,3 +1048,10 @@ title  = "Calendar data reaches any seat; people data only a ZDR one"
 status = "todo"
 size   = "S"
 ref    = "tasks.md § Cycle 6"
+
+[[task]]
+id     = "omni-me-0146"
+title  = "Ask why a planned block ran long or short"
+status = "todo"
+size   = "M"
+ref    = "tasks.md § Design calls"
