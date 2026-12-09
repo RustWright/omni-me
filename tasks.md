@@ -124,8 +124,9 @@ builds follow them.
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged** (his
   report 12-04; live holds 3, none due). The device never applied some `document_purged` events:
   not received (pull cursor) or not applied, unknown. Reproduce on dev and the S9 first. [M]
-- [0143] **Live restart-looped for 3.4 days and nothing alerted** ([0128]): health is checked only
-  at deploy. A restart count or uptime check belongs in the alerts. [S]
+- [0143] **Live restart-looped for 3.4 days and nothing alerted** ([0128]); 12-08 it was down 7.5 h
+  and he found it himself. Health is checked only at deploy, and from inside the container, which
+  read "healthy" while live had no network. Alert on `/health` from outside and on restarts. [S]
 - [0144] **A filed problem report waits unread until a session pulls `/feedback`**: his 12-04
   report sat 2 days. It should reach him or a session without anyone asking. [S]
 
