@@ -138,7 +138,9 @@ builds follow them.
   keyspace. Off-phone (agent, 3.6 GB cap): 3,003 autosaves of 300→1,300 words replay in 342 s at
   ~950 MB, 5-word ones in 129 s at 203 MB. The S9 holds his phone's 3,560 events. A/B (12-11,
   same log and code): journal full-text index on 843 MB / 276 s / 230 MB disk, off 101 MB /
-  104 s / 46 MB. The app never queries these indexes; only the agent searches. Fix is his call. [M]
+  104 s / 46 MB. His call: indexes only where searched (`9eb81ee`): app none, server ledger,
+  agent all; a host removes the rest at start. Left: 1.2.21 on the S9 (does the removal
+  survive?), then live's removal measured off-box on a copy before the server deploy. [M]
 
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause:
   commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).
