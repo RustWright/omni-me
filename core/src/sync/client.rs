@@ -228,10 +228,13 @@ impl SyncClient {
             }
 
             for event in &page.events {
-                store
+                // The stored copy, not the server's: its `received_at` is this device's stamp,
+                // which is the clock the projection bookmark compares against.
+                let stored = store
                     .append(NewEvent::from(event))
                     .await
                     .map_err(|e| SyncError::Local(e.to_string()))?;
+                pulled_events.push(stored);
                 // Applied in log order: what precedes the wipe record is what the
                 // server destroyed, and what follows it (a re-import) must stay.
                 if let Some(wipe) = self.remote_wipe(event) {
@@ -256,7 +259,6 @@ impl SyncClient {
 
             let advanced = page.sync_timestamp > cursor;
             cursor = page.sync_timestamp;
-            pulled_events.extend(page.events);
 
             // A cursor that did not move means the next request would be the
             // request just made. Stop rather than spin on it.
