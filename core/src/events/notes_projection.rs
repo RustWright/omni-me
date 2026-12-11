@@ -2,7 +2,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
-use super::projection::Projection;
+use super::projection::{Projection, SearchIndex};
 use super::record_type_projection::journal_record_type;
 use super::store::{Event, EventError};
 
@@ -47,8 +47,6 @@ impl Projection for NotesProjection {
              DEFINE FIELD IF NOT EXISTS created_at ON journal_entries TYPE datetime;
              DEFINE FIELD IF NOT EXISTS updated_at ON journal_entries TYPE datetime;
              DEFINE INDEX IF NOT EXISTS idx_journal_id ON journal_entries FIELDS journal_id UNIQUE;
-             DEFINE INDEX IF NOT EXISTS idx_journal_raw_text_fts ON journal_entries
-                 FIELDS raw_text FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS generic_notes SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS title ON generic_notes TYPE string;
@@ -80,17 +78,36 @@ impl Projection for NotesProjection {
              -- which is exactly right — and it is why the other arms can leave it
              -- alone and still preserve it.
              DEFINE FIELD IF NOT EXISTS applied_appends ON generic_notes TYPE option<array>;
-             DEFINE FIELD IF NOT EXISTS applied_appends.* ON generic_notes TYPE string;
-             -- One index per field: a full-text index covers exactly one field,
-             -- so a note's title and body are two indexes and a query ORs them.
-             DEFINE INDEX IF NOT EXISTS idx_note_title_fts ON generic_notes
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
-             DEFINE INDEX IF NOT EXISTS idx_note_raw_text_fts ON generic_notes
-                 FIELDS raw_text FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;",
+             DEFINE FIELD IF NOT EXISTS applied_appends.* ON generic_notes TYPE string;",
         )
         .await?.check()?;
 
         Ok(())
+    }
+
+    // One index per field: a full-text index covers exactly one field, so a note's
+    // title and body are two indexes and a query ORs them.
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[
+            SearchIndex {
+                table: "journal_entries",
+                name: "idx_journal_raw_text_fts",
+                field: "raw_text",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "generic_notes",
+                name: "idx_note_title_fts",
+                field: "title",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "generic_notes",
+                name: "idx_note_raw_text_fts",
+                field: "raw_text",
+                ledger: false,
+            },
+        ]
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {

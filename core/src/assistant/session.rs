@@ -994,8 +994,12 @@ mod tests {
 
     async fn test_db() -> Database {
         let db = crate::db::test_db().await;
-        NotesProjection.init_schema(&db).await.unwrap();
-        RoutinesProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&NotesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&RoutinesProjection, &db)
+            .await
+            .unwrap();
         db
     }
 

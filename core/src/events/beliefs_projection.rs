@@ -9,7 +9,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
-use super::projection::Projection;
+use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 use super::types::{BeliefRecordedPayload, BeliefSupersededPayload};
 
@@ -58,15 +58,22 @@ impl Projection for BeliefsProjection {
              DEFINE FIELD IF NOT EXISTS superseded_at ON beliefs TYPE option<datetime>;
              DEFINE FIELD IF NOT EXISTS superseded_reason ON beliefs TYPE option<string>;
              DEFINE FIELD IF NOT EXISTS superseded_by ON beliefs TYPE option<string>;
-             DEFINE INDEX IF NOT EXISTS beliefs_superseded ON beliefs FIELDS superseded_at;
-             -- The catalog lists `statement` as searchable; without this every
-             -- belief search failed, including the check-in's own review.
-             DEFINE INDEX IF NOT EXISTS idx_belief_statement_fts ON beliefs
-                 FIELDS statement FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;",
+             DEFINE INDEX IF NOT EXISTS beliefs_superseded ON beliefs FIELDS superseded_at;",
         )
         .await?
         .check()?;
         Ok(())
+    }
+
+    // The catalog lists `statement` as searchable; without this every belief search
+    // failed, including the check-in's own review.
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[SearchIndex {
+            table: "beliefs",
+            name: "idx_belief_statement_fts",
+            field: "statement",
+            ledger: false,
+        }]
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {
@@ -168,7 +175,9 @@ mod tests {
 
     async fn test_db() -> Database {
         let db = crate::db::test_db().await;
-        BeliefsProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&BeliefsProjection, &db)
+            .await
+            .unwrap();
         db
     }
 

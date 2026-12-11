@@ -524,7 +524,9 @@ pub fn run() {
                     projections = ?registered.iter().map(|p| p.name()).collect::<Vec<_>>(),
                     "registered projections"
                 );
-                let projections = ProjectionRunner::new(db.clone(), registered);
+                // The app never runs a full-text query; the agent searches (`docs/src/queries.md`).
+                let projections = ProjectionRunner::new(db.clone(), registered)
+                    .with_search_indexes(omni_me_core::events::SearchIndexes::None);
 
                 projections
                     .init_all()

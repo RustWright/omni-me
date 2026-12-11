@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use crate::archive::TextSource;
 use crate::db::Database;
 
-use super::projection::Projection;
+use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 use super::types::{
     DOCUMENT_DATE_KEY, DOCUMENT_KIND_KEY, DOCUMENT_RETENTION_KEY, DOCUMENT_TAGS_KEY,
@@ -92,22 +92,37 @@ impl Projection for DocumentsProjection {
              DEFINE INDEX IF NOT EXISTS documents_kind ON documents FIELDS kind;
              DEFINE INDEX IF NOT EXISTS documents_date ON documents FIELDS document_date;
              DEFINE INDEX IF NOT EXISTS documents_parent ON documents FIELDS parent_document_id;
-             DEFINE INDEX IF NOT EXISTS documents_tags ON documents FIELDS tags;
-             -- One index per field, as the catalog's `text_fields` requires.
-             -- ⚠️ `filename` is indexed and the other two may be absent: a scan
-             -- carries `text_source: none` and never gains a title, so its name
-             -- is the only thing search can match. Drop it and that document is
-             -- reachable only by knowing its id.
-             DEFINE INDEX IF NOT EXISTS documents_filename_fts ON documents
-                 FIELDS filename FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
-             DEFINE INDEX IF NOT EXISTS documents_title_fts ON documents
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
-             DEFINE INDEX IF NOT EXISTS documents_text_fts ON documents
-                 FIELDS text FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;",
+             DEFINE INDEX IF NOT EXISTS documents_tags ON documents FIELDS tags;",
         )
         .await?
         .check()?;
         Ok(())
+    }
+
+    // One index per field, as the catalog's `text_fields` requires. `filename` matters
+    // most: a scan carries `text_source: none` and never gains a title, so its name is
+    // the only thing search can match.
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[
+            SearchIndex {
+                table: "documents",
+                name: "documents_filename_fts",
+                field: "filename",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "documents",
+                name: "documents_title_fts",
+                field: "title",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "documents",
+                name: "documents_text_fts",
+                field: "text",
+                ledger: false,
+            },
+        ]
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {
@@ -431,7 +446,9 @@ mod tests {
 
     async fn test_db() -> Database {
         let db = crate::db::test_db().await;
-        DocumentsProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&DocumentsProjection, &db)
+            .await
+            .unwrap();
         db
     }
 

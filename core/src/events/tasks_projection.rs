@@ -6,7 +6,7 @@ use surrealdb::types::SurrealValue;
 use crate::db::Database;
 use crate::tasks::{TaskField, TaskStatus, parse_due};
 
-use super::projection::Projection;
+use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 use super::types::{
     DeadlineFeedReceivedPayload, HubIndexReceivedPayload, TaskCreatedPayload, TaskModifiedPayload,
@@ -62,8 +62,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS timer_active_secs ON tasks TYPE int;
              DEFINE FIELD IF NOT EXISTS active_secs_total ON tasks TYPE int;
              DEFINE FIELD IF NOT EXISTS elapsed_secs_total ON tasks TYPE int;
-             DEFINE INDEX IF NOT EXISTS idx_task_title_fts ON tasks
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS task_projects SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS project_id ON task_projects TYPE string;
@@ -73,8 +71,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS ends_on ON task_projects TYPE option<string>;
              DEFINE FIELD IF NOT EXISTS closed ON task_projects TYPE bool;
              DEFINE FIELD IF NOT EXISTS created_at ON task_projects TYPE datetime;
-             DEFINE INDEX IF NOT EXISTS idx_task_project_name_fts ON task_projects
-                 FIELDS name FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS hub_indexes SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS project ON hub_indexes TYPE string;
@@ -99,8 +95,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS blocked_by ON hub_tasks TYPE array<string>;
              DEFINE FIELD IF NOT EXISTS needs_you ON hub_tasks TYPE bool;
              DEFINE FIELD IF NOT EXISTS is_open ON hub_tasks TYPE bool;
-             DEFINE INDEX IF NOT EXISTS idx_hub_task_title_fts ON hub_tasks
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              -- The last read of each deadline feed, replaced whole per read like hub_tasks.
              DEFINE TABLE IF NOT EXISTS feed_deadlines SCHEMAFULL;
@@ -111,8 +105,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS title ON feed_deadlines TYPE string;
              DEFINE FIELD IF NOT EXISTS due_date ON feed_deadlines TYPE string;
              DEFINE FIELD IF NOT EXISTS due_time ON feed_deadlines TYPE option<string>;
-             DEFINE INDEX IF NOT EXISTS idx_feed_deadline_title_fts ON feed_deadlines
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS deadline_feeds SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS source ON deadline_feeds TYPE string;
@@ -123,6 +115,35 @@ impl Projection for TasksProjection {
         .await?
         .check()?;
         Ok(())
+    }
+
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[
+            SearchIndex {
+                table: "tasks",
+                name: "idx_task_title_fts",
+                field: "title",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "task_projects",
+                name: "idx_task_project_name_fts",
+                field: "name",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "hub_tasks",
+                name: "idx_hub_task_title_fts",
+                field: "title",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "feed_deadlines",
+                name: "idx_feed_deadline_title_fts",
+                field: "title",
+                ledger: false,
+            },
+        ]
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {
@@ -705,7 +726,9 @@ mod tests {
     #[tokio::test]
     async fn a_task_is_created_changed_timed_and_closed() {
         let db = crate::db::test_db().await;
-        TasksProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&TasksProjection, &db)
+            .await
+            .unwrap();
         let apply = |e: Event| {
             let db = db.clone();
             async move { TasksProjection.apply(&e, &db).await.unwrap() }
@@ -764,7 +787,9 @@ mod tests {
     #[tokio::test]
     async fn a_pushed_index_replaces_its_project_and_no_other() {
         let db = crate::db::test_db().await;
-        TasksProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&TasksProjection, &db)
+            .await
+            .unwrap();
         let push = |project: &str, ids: &[&str], ts: &str| {
             let tasks: Vec<serde_json::Value> = ids
                 .iter()

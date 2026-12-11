@@ -1602,7 +1602,9 @@ mod tests {
     /// a row shape shows up here instead of only in production.
     async fn txn_db() -> Database {
         let db = crate::db::test_db().await;
-        BudgetProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&BudgetProjection, &db)
+            .await
+            .unwrap();
         db
     }
 

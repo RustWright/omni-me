@@ -365,8 +365,10 @@ pub async fn run(cfg: RunConfig) {
     // background work queries. First boot on an existing log replays it.
     let device_id =
         std::env::var("OMNI_SERVER_DEVICE_ID").unwrap_or_else(|_| "server-auto-import".to_string());
+    // Receipt hints search transaction descriptions; nothing here queries the others.
     let server_projections =
-        ProjectionRunner::new((*db_arc).clone(), registry::build_projections_server());
+        ProjectionRunner::new((*db_arc).clone(), registry::build_projections_server())
+            .with_search_indexes(omni_me_core::events::SearchIndexes::Ledger);
     if let Err(e) = server_projections.init_all().await {
         tracing::warn!(error = %e, "server projection_versions init failed");
     }

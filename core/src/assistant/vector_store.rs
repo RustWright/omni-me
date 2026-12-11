@@ -531,7 +531,7 @@ mod tests {
     use super::*;
     use crate::config::ConfigKey;
     use crate::config::ConfigMap;
-    use crate::events::{DocumentsProjection, NotesProjection, Projection, RoutinesProjection};
+    use crate::events::{DocumentsProjection, NotesProjection, RoutinesProjection};
     use std::sync::OnceLock;
 
     /// One model for the whole test binary.
@@ -559,9 +559,15 @@ mod tests {
 
     async fn test_db(dim: usize) -> Database {
         let db = crate::db::test_db().await;
-        NotesProjection.init_schema(&db).await.unwrap();
-        RoutinesProjection.init_schema(&db).await.unwrap();
-        DocumentsProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&NotesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&RoutinesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&DocumentsProjection, &db)
+            .await
+            .unwrap();
         init_schema(&db, dim).await.unwrap();
         db
     }
@@ -735,7 +741,9 @@ mod tests {
         // Deliberately only the tables `NotesProjection` defines; every other
         // visible type's table is absent.
         let db = crate::db::test_db().await;
-        NotesProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&NotesProjection, &db)
+            .await
+            .unwrap();
         init_schema(&db, embedder.dim()).await.unwrap();
         seed_note(&db, "01JKVEC0000000000000000005", "A", "a quiet day").await;
 

@@ -27,7 +27,10 @@ pub use notes_projection::NotesProjection;
 pub use people_projection::PeopleProjection;
 pub use planning_projection::PlanningProjection;
 pub(crate) use planning_projection::{BLOCK_TIMER_COLUMNS, BlockTimerRow};
-pub use projection::{Projection, ProjectionRunner};
+pub use projection::{
+    Projection, ProjectionRunner, SearchIndex, SearchIndexes, apply_search_indexes,
+    init_with_search,
+};
 pub use record_type_projection::{
     RecordTypeProjection, journal_record_type, load_record_type, seed_journal_record_type,
 };

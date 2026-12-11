@@ -903,7 +903,9 @@ async fn run(args: Args) -> Result<(), String> {
             .collect::<Vec<_>>(),
         "registered projections"
     );
-    let projections = ProjectionRunner::new(db.clone(), registered);
+    // Assistant search reads every full-text index.
+    let projections = ProjectionRunner::new(db.clone(), registered)
+        .with_search_indexes(omni_me_core::events::SearchIndexes::All);
     // `init_all` catches each projection up from its own watermark, so the
     // projections built here replay the log the pull above just landed.
     projections
