@@ -2,7 +2,7 @@ schema  = 1
 project = "omni-me"
 cycle   = 6
 updated = 2026-11-27
-next_id = 137
+next_id = 150
 
 # Narrative lives in tasks.md. Contract: ../../setup_files/TASK_HUB_CONTRACT.md
 # Public repo: titles are public. Keep private identity out.
@@ -1057,6 +1057,13 @@ size   = "M"
 ref    = "tasks.md § Design calls"
 
 [[task]]
+id     = "omni-me-0149"
+title  = "An owed projection rebuild runs a phone out of memory"
+status = "todo"
+size   = "M"
+ref    = "tasks.md § Bugs"
+
+[[task]]
 id     = "omni-me-0148"
 title  = "Full code review of the push before release"
 status = "todo"
@@ -1069,4 +1076,4 @@ title  = "Phones recover the events the sync race already lost"
 status = "todo"
 size   = "M"
 ref    = "tasks.md § Bugs"
-blocked_by = ["omni-me-0142"]
+blocked_by = ["omni-me-0142", "omni-me-0149"]

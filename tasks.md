@@ -129,6 +129,10 @@ builds follow them.
 
 ## Bugs
 
+- [0149] **An owed rebuild runs a phone out of memory, every launch.** The S9 (3.6 GB) climbs to
+  2.07 GB within ~16 s of "a rebuild after a server wipe was owed" and is killed, Tailscale first.
+  Blocks [0147]'s audit. Fix, then install on the S9 with its data kept (his call, 12-11). [M]
+
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause:
   commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).
   Fixed (`776f56e`), verified on a dev image: probe missed 0 of 7,972, was 1,051 of 2,824. Ships to

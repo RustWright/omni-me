@@ -4,10 +4,11 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0147] last check on the S9, then [0145] (ruling 139: every call ZDR or refused)
-Its tailnet link kept dropping (relay only). Relaunch the app and read the `device_id audit` line:
-`probe-w0-488b20` + `probe-w1-488b20` must total 5,250. Then point it back at dev's box URL, port
-3001 (`~/omni-dev-tools/cdp/s9eval.sh`, `update_server_url`, restart). Its ~5k probe tombstones are harmless.
+## ▶ NEXT ACTION — [0149] fix the owed rebuild's memory, then [0147] on the S9, then [0145]
+⛔ Don't open the app on the S9 until [0149]'s fix is installed (data kept, his call): each launch
+OOMs it and kills Tailscale. Reach it by LAN meanwhile (`adb connect 192.168.1.32:5555`). Then read
+the `device_id audit` line: `probe-w0-488b20` + `probe-w1-488b20` must total 5,250, and point it back
+at dev's box URL, port 3001 (`~/omni-dev-tools/cdp/s9eval.sh`, `update_server_url`, restart).
 ⛔ Dev's server on the box stays stopped (12-08 outage): dev testing runs on a laptop hub, the dev
 image under local Docker with a throwaway data dir, the S9 over the tailnet. No cargo build here.
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new
