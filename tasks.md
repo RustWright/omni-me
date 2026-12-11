@@ -130,9 +130,9 @@ builds follow them.
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause
   found: commits out of stamp order step every `received_at` cursor over events (`docs/src/sync.md`;
   probe `~/omni-dev-tools/sync_race_probe.py`). Fixed in `store.rs`; verify on a new dev image. [M]
-- [0147] **Devices keep what the race already lost, both ways** (pull and push cursors alike). Plan:
-  a server route lists event ids; each client diffs once, fetches what it lacks, pushes what the
-  server lacks, rebuilds if anything moved. Routes ship with [0142]'s server release. [M]
+- [0147] **Devices keep what the race already lost, both ways.** Built (`client/reconcile.rs`,
+  `docs/src/sync.md`), integration-tested in CI only. Verify on dev: a hub missing events, the
+  S9 reconciling against it. Server routes ship before the phone release that runs it. [M]
 
 - [0140] **An answer's in-text name link is unseen on real data** ([0133]): mock and tests only,
   since real answers wrote a first name, not a full name or confirmed alias. Watch the first real one
