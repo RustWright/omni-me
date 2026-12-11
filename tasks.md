@@ -49,6 +49,8 @@ builds follow them.
   the card and brief. Tested against Google's documented shapes only. Left: his Google Cloud setup
   and first real read (overlay `SETUP.md` § Google Calendar, walked through live). [USER]
   ⛔ No refresh token is minted before [0145], [0141] and the narrowest scope are done (his call, 12-07).
+  12-11: switched to a service account (ruling 133); the overlay connector signs in by OAuth refresh
+  token today and must learn the service-account flow, tested on dev, before he creates a key. [M]
 - [0145] **Calendar data reaches any seat; people data only a ZDR one** (ruling 107): `session.rs`
   gates people on `zero_retention`, nothing gates the calendar. Gate it the same way. [S]
 - [0128] **Live OOM-loops on restart:** SurrealKV's startup compaction needs ~2.1 GB against a
