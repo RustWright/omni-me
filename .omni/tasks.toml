@@ -1003,7 +1003,7 @@ ref    = "tasks.md § Design calls"
 [[task]]
 id     = "omni-me-0139"
 title  = "A reply to the claim check's hidden note reached him"
-status = "todo"
+status = "done"
 size   = "XS"
 ref    = "tasks.md § Bugs"
 

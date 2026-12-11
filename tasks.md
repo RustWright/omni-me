@@ -135,10 +135,6 @@ builds follow them.
   since real answers wrote a first name, not a full name or confirmed alias. Watch the first real one
   that does, on the S9. [XS]
 
-- [0139] **A reply to the claim check's hidden note reached him** ("You're right — I should have
-  just proposed…", after a lookup ended on an offer). Fixed in wording (`9e222cd`, `claims.rs`);
-  unverified on a model. Check it at the next dev question that ends on an offer. [XS]
-
 - [0135] **A new projection replayed the whole log through every projection on first launch.**
   Fixed (`c95ce74`): each projection gets only the events after its own mark. Unmeasured: time the
   S9's first launch on the release carrying [0129]; it was about 4 min (1.2.11 to 1.2.12-dev). [S]
