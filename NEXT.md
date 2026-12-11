@@ -10,15 +10,12 @@ S9 pulls, so it steps over events; then the fixed image on the same data dir, re
 must fetch exactly what it missed and rebuild. Probe: `~/omni-dev-tools/sync_race_probe.py`.
 ⛔ Dev's server on the box stays stopped (12-08 outage): dev testing runs on a laptop hub, the dev
 image under local Docker with a throwaway data dir, the S9 over the tailnet. No cargo build here.
-His process (12-06): I stress-test on dev toward the complete product; his part is the final
-testing pass before release (`project-he-tests-at-the-end-not-along-the-way`).
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new
 reports also become issues daily (`gh issue list -R RustWright/omni-me-private -l feedback`).
 **Dev credits are approved per session**; ask before the first model run.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.
 ⛔ Order: server before any client (`server/src/routes/sync.rs` refuses unknown event types).
-⚠️ The next live deploy restarts live into [0128]'s compaction loop; it waits for his fix slot.
 Still to watch: [0118] when the next joined transfer's busy leg ages out
 (`~/omni-dev-tools/ws_transfer_dupes_probe.py`). [0119] and [0120] wait for the next release (46).
 
@@ -27,7 +24,7 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 
 ## ⛔ Waiting on him
 - **[0128] live memory:** his choice is recorded (overlay log, 12-06); held until he picks the time.
-  The next server deploy also carries [0142]'s sync fix and [0147]'s routes, server before phones.
+  The next deploy restarts live into its compaction loop, and carries [0142]'s fix and [0147]'s routes.
 - **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
   check, 107), and the contacts seed import (105).
 - **[0127] Google Cloud setup, walked through live**: project, API and service account done 12-11
