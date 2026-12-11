@@ -27,11 +27,14 @@ next launch started the same rebuild again.
 The full sort was not most of it. With literal limits the phone still peaked at 1.9 GB, and
 logging after each projection's clear put 827 of the first 960 MB on one statement:
 `DELETE FROM journal_entries; DELETE FROM generic_notes`. Both tables carry full-text indexes,
-so a row-by-row delete takes every entry back out of them. The engine's bookkeeping for that
-looks bounded in the source, so the exact cause inside SurrealDB is not established. What is
-established is the cure on our side: a projection that is about to be replayed from scratch
-needs no row-by-row delete, so the notes projection drops and redefines its tables
-(`REMOVE TABLE` deletes the key range, indexes included).
+so a row-by-row delete takes every entry back out of them. Dropping the tables instead
+(`REMOVE TABLE`, a key-range delete that never visits a row) ran out of memory just as fast,
+so the cost follows how many keys sit under the notes tables, not the row-by-row work.
+
+Off the phone, an agent capped at 3.6 GB replayed 3,003 journal autosaves of entries growing
+from 300 to 1,300 words in 342 s, peaking near 950 MB. The same count of 5-word autosaves took
+129 s and 203 MB. The cost scales with entry length, which is what indexing every term on
+every save predicts; separating that from row size needs the same run without the index.
 
 The same shape sat in the server's sync pull, which pages the log for every device on every
 pull, and in 16 other list queries.

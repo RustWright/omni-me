@@ -131,7 +131,13 @@ builds follow them.
 
 - [0149] **An owed rebuild runs a phone out of memory, every launch.** The S9 (3.6 GB) climbs to
   2.07 GB within ~16 s of "a rebuild after a server wipe was owed" and is killed, Tailscale first.
-  Blocks [0147]'s audit. Fix, then install on the S9 with its data kept (his call, 12-11). [M]
+  Blocks [0147]'s audit. Fix, then install on the S9 with its data kept (his call, 12-11).
+  Literal LIMIT (`d4c8f53`, `docs/src/queries.md`) did not save it: 1.2.18 still peaked 1.87 GB,
+  and the clear alone went 298 MB → 1,177 MB. 1.2.19 named it: the notes clear, +827 MB (its
+  full-text tables). 1.2.20 (`fb82cd4`) REMOVE TABLE died as fast: the cost is the notes
+  keyspace. Off-phone (agent, 3.6 GB cap): 3,003 autosaves of 300→1,300 words replay in 342 s at
+  ~950 MB, 5-word ones in 129 s at 203 MB. The S9 holds his phone's 3,560 events. Next: an A/B
+  without the journal full-text index (public exp branch + `docker pull`, his go). [M]
 
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause:
   commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).
