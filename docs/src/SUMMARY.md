@@ -8,6 +8,7 @@
 - [Two roots on disk, and why](deployment.md)
 - [The off-box backup](backup.md)
 - [The stack every process needs](runtime.md)
+- [Queries that stay bounded](queries.md)
 - [One database for the whole test suite](testing.md)
 - [Turning features off](features.md)
 - [The assistant](assistant.md)

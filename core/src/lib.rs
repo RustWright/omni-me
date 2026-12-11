@@ -44,6 +44,7 @@ pub mod paths;
 pub mod people;
 pub mod planning;
 pub mod preprocess;
+pub mod process;
 pub mod purge;
 pub mod query;
 pub mod reconciliation;

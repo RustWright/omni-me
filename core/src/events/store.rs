@@ -538,14 +538,13 @@ impl SurrealEventStore {
              FROM events
              WHERE {device_clause} {after_clause}
              ORDER BY received_at ASC, eid ASC
-             LIMIT $limit"
+             LIMIT {limit}"
         );
 
         let mut pending = self
             .db
             .query(query.as_str())
-            .bind(("device", device.to_string()))
-            .bind(("limit", limit));
+            .bind(("device", device.to_string()));
         if let Some((since, eid)) = after {
             pending = pending
                 .bind(("since", since.to_rfc3339()))
@@ -598,7 +597,7 @@ impl SurrealEventStore {
     /// Shared body for `get_since` and `get_since_limited`.
     ///
     /// Only the two clauses that are structure — the device filter and the
-    /// limit — are assembled; every value stays bound.
+    /// limit — are assembled; every other value stays bound.
     async fn get_since_inner(
         &self,
         since: DateTime<Utc>,
@@ -613,8 +612,8 @@ impl SurrealEventStore {
             None => "",
         };
         let limit_clause = match limit {
-            Some(_) => " LIMIT $limit",
-            None => "",
+            Some(n) => format!(" LIMIT {n}"),
+            None => String::new(),
         };
 
         // `received_at ASC, eid ASC` is a total order, which is what makes a
@@ -630,14 +629,11 @@ impl SurrealEventStore {
              ORDER BY received_at ASC, eid ASC{limit_clause}"
         );
 
-        let mut pending = self
+        let pending = self
             .db
             .query(query)
             .bind(("since", since_str))
             .bind(("exclude_device", exclude));
-        if let Some(limit) = limit {
-            pending = pending.bind(("limit", limit));
-        }
 
         let rows: Vec<EventRow> = pending.await?.take(0)?;
 
@@ -827,10 +823,10 @@ impl EventStore for SurrealEventStore {
              FROM events
              {where_clause}
              ORDER BY received_at ASC, eid ASC
-             LIMIT $limit"
+             LIMIT {limit}"
         );
 
-        let mut pending = self.db.query(query.as_str()).bind(("limit", limit));
+        let mut pending = self.db.query(query.as_str());
         if let Some((since, eid)) = after {
             pending = pending
                 .bind(("since", since.to_rfc3339()))
@@ -903,7 +899,7 @@ impl EventStore for SurrealEventStore {
         // `received_at` only records when the projection caught up.
         let mut response = self
             .db
-            .query(
+            .query(format!(
                 "SELECT meta::id(id) AS eid, event_type, aggregate_id,
                         <string> timestamp AS ts, timestamp,
                         <string> received_at AS rcv, received_at,
@@ -911,10 +907,9 @@ impl EventStore for SurrealEventStore {
                  FROM events
                  WHERE device_id = $device
                  ORDER BY timestamp DESC, eid DESC
-                 LIMIT $limit",
-            )
+                 LIMIT {limit}"
+            ))
             .bind(("device", device))
-            .bind(("limit", limit))
             .await?;
 
         let rows: Vec<EventRow> = response.take(0)?;

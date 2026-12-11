@@ -189,13 +189,12 @@ async fn past_payee_account(db: &Database, description: &str) -> Option<String> 
 /// first, as (date, description, accounts).
 async fn similar_entries(db: &Database, description: &str) -> Vec<(String, String, Vec<String>)> {
     let Ok(mut resp) = db
-        .query(
+        .query(format!(
             "SELECT date, description, postings, created_at FROM transactions
              WHERE removed = false AND superseded_by IS NONE AND description @0,OR@ $q
-             ORDER BY date DESC, created_at DESC LIMIT $n",
-        )
+             ORDER BY date DESC, created_at DESC LIMIT {PAST_ENTRIES}"
+        ))
         .bind(("q", description.to_string()))
-        .bind(("n", PAST_ENTRIES))
         .await
     else {
         return Vec::new();
@@ -308,14 +307,13 @@ pub async fn check_record(
 /// the query, so the limit cannot fill with other payees and let a mismatch by.
 async fn payee_entries(db: &Database, payee: &str) -> Vec<(String, String, Vec<String>)> {
     let Ok(mut resp) = db
-        .query(
+        .query(format!(
             "SELECT date, description, postings, created_at FROM transactions
              WHERE removed = false AND superseded_by IS NONE
                AND string::starts_with(string::lowercase(description), $p)
-             ORDER BY date DESC, created_at DESC LIMIT $n",
-        )
+             ORDER BY date DESC, created_at DESC LIMIT {PAST_ENTRIES}"
+        ))
         .bind(("p", payee.to_string()))
-        .bind(("n", PAST_ENTRIES))
         .await
     else {
         return Vec::new();

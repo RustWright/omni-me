@@ -12,6 +12,8 @@ use super::store::{Event, EventError, EventStore, SurrealEventStore};
 /// 1.3 GB on the S9. Large enough that the per-page round trip is noise
 /// against the fold, small enough that a page is a few tens of megabytes.
 const REPLAY_PAGE: u32 = 500;
+/// A replay logs progress and memory this often, the only view of it on a phone.
+const REPLAY_LOG_EVERY: usize = 10_000;
 
 /// Where a projection's catch-up resumes: its last applied event's `(received_at, id)`.
 type Mark = (chrono::DateTime<chrono::Utc>, String);
@@ -102,7 +104,10 @@ impl ProjectionRunner {
             .await?;
         let owed: Vec<surrealdb::types::RecordId> = owed.take(0).unwrap_or_default();
         if !owed.is_empty() {
-            tracing::info!("a rebuild after a server wipe was owed; running it");
+            tracing::info!(
+                rss_kb = ?crate::process::rss_kb(),
+                "a rebuild after a server wipe was owed; running it"
+            );
             return self.rebuild().await;
         }
 
@@ -391,6 +396,9 @@ impl ProjectionRunner {
             ));
             seen += page.len();
             failed += self.apply_events_scoped(&page, only).await;
+            if seen / REPLAY_LOG_EVERY != (seen - page.len()) / REPLAY_LOG_EVERY {
+                tracing::info!(events = seen, rss_kb = ?crate::process::rss_kb(), "replaying");
+            }
         }
 
         Ok((seen, failed))
@@ -495,6 +503,7 @@ impl ProjectionRunner {
             projections = ?rebuilding,
             of = self.projections.len(),
             page = REPLAY_PAGE,
+            rss_kb = ?crate::process::rss_kb(),
             "rebuilding projections from the event log"
         );
 
@@ -509,7 +518,12 @@ impl ProjectionRunner {
         if failed > 0 {
             tracing::warn!(failed, total = seen, "events skipped during rebuild");
         }
-        tracing::info!(events = seen, failed, "rebuild complete");
+        tracing::info!(
+            events = seen,
+            failed,
+            rss_kb = ?crate::process::rss_kb(),
+            "rebuild complete"
+        );
 
         let rebuilt: Vec<String> = rebuilding.iter().map(|n| n.to_string()).collect();
         self.mark_rebuilt_after_wipes(&rebuilt).await

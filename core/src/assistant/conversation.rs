@@ -138,12 +138,11 @@ async fn thread_messages(db: &Database, thread_id: &str) -> Result<Vec<MessageRo
 /// another attempt asks again, and that is a new question with its own event.
 pub async fn pending_questions(db: &Database) -> Result<Vec<PendingQuestion>, EventError> {
     let mut resp = db
-        .query(
+        .query(format!(
             "SELECT thread_id, <string> created_at AS created_at
              FROM assistant_messages WHERE role = 'user'
-             ORDER BY created_at DESC LIMIT $limit",
-        )
-        .bind(("limit", SWEEP_WINDOW as i64))
+             ORDER BY created_at DESC LIMIT {SWEEP_WINDOW}"
+        ))
         .await?
         .check()?;
     let threads: Vec<String> = resp.take("thread_id").unwrap_or_default();

@@ -129,13 +129,12 @@ struct RaisedRow {
 /// The ritual's most recent runs, newest first.
 pub async fn runs(db: &Database, prompt_name: &str, limit: usize) -> Result<Vec<Run>, String> {
     let mut resp = db
-        .query(
+        .query(format!(
             "SELECT thread_id, <string> created_at AS created_at FROM assistant_messages
              WHERE prompt_name = $prompt AND scheduled = true
-             ORDER BY created_at DESC LIMIT $limit;",
-        )
+             ORDER BY created_at DESC LIMIT {limit};"
+        ))
         .bind(("prompt", prompt_name.to_string()))
-        .bind(("limit", limit as i64))
         .await
         .map_err(|e| e.to_string())?
         .check()
