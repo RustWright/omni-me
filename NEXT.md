@@ -25,9 +25,9 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 - **[0128] live memory:** his choice is recorded (overlay log, 12-06); held until he picks the time.
 - **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
   check, 107), and the contacts seed import (105).
-- **[0127] Google Cloud setup, walked through live**: project and API done; now a service account
-  (ruling 133, 12-11), which the connector must learn first. ⛔ No key and no calendar sharing
-  before [0145], [0141] and the connector test.
+- **[0127] Google Cloud setup, walked through live**: project, API and service account done 12-11
+  (overlay `SETUP.md` § Google Calendar). His key and sharing wait for [0145], [0141] and the
+  connector's service-account sign-in passing a dev test.
 - **[0124] prompt texts:** the evening, weekly and monthly prompts in `planning/rituals.rs` are mine.
 - **[0116] hub trial record (92):** how "acted" and "dismissed" are recorded is a design call.
 - **[0123] on live:** his go to seed places and set Settings → Planning (`tasks.md` [0123]).
