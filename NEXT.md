@@ -4,7 +4,7 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0147] last check on the S9, then restore its server URL
+## ▶ NEXT ACTION — [0147] last check on the S9, then [0145] (ruling 139: every call ZDR or refused)
 Its tailnet link kept dropping (relay only). Relaunch the app and read the `device_id audit` line:
 `probe-w0-488b20` + `probe-w1-488b20` must total 5,250. Then point it back at dev's box URL, port
 3001 (`~/omni-dev-tools/cdp/s9eval.sh`, `update_server_url`, restart). Its ~5k probe tombstones are harmless.

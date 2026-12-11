@@ -1044,9 +1044,9 @@ ref    = "tasks.md § Bugs"
 
 [[task]]
 id     = "omni-me-0145"
-title  = "Calendar data reaches any seat; people data only a ZDR one"
+title  = "Every model call goes to a zero-retention seat, or is refused"
 status = "todo"
-size   = "S"
+size   = "M"
 ref    = "tasks.md § Cycle 6"
 
 [[task]]

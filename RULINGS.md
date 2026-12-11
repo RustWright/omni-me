@@ -24,6 +24,10 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   question first. `belief.record` is refused until the run has listed a date range reaching
   the last 30 days. The daily check-in proposes retiring beliefs that no longer hold, and
   it is off by default.
+- **139.** None of his data goes to a provider that retains it: every model call the app makes
+  goes to a seat attested `zero_retention = true`, and any other seat is refused, not just for
+  people data (107). A better assistant from looser providers was the alternative, and he
+  declined it. Development by Claude Code is outside this rule, by his acceptance.
 - **138.** A belief may name other people, and nothing in code refuses one that does: some
   conclusions about him only make sense alongside someone else, and which models may read
   beliefs is settled by which seats he trusts, not by the text. A misfiled belief is caught at
