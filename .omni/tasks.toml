@@ -1031,14 +1031,14 @@ ref    = "tasks.md § Bugs"
 [[task]]
 id     = "omni-me-0143"
 title  = "Live restart-looped for 3.4 days and nothing alerted"
-status = "todo"
+status = "done"
 size   = "S"
 ref    = "tasks.md § Bugs"
 
 [[task]]
 id     = "omni-me-0144"
 title  = "A filed problem report waits unread until a session pulls it"
-status = "todo"
+status = "done"
 size   = "S"
 ref    = "tasks.md § Bugs"
 
@@ -1055,3 +1055,11 @@ title  = "Ask why a planned block ran long or short"
 status = "todo"
 size   = "M"
 ref    = "tasks.md § Design calls"
+
+[[task]]
+id     = "omni-me-0147"
+title  = "Phones recover the events the sync race already lost"
+status = "todo"
+size   = "M"
+ref    = "tasks.md § Bugs"
+blocked_by = ["omni-me-0142"]

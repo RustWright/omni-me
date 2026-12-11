@@ -127,14 +127,12 @@ builds follow them.
 
 ## Bugs
 
-- [0142] **His phone counts 12 `dev_notification` documents due that live already purged** (his
-  report 12-04; live holds 3, none due). The device never applied some `document_purged` events:
-  not received (pull cursor) or not applied, unknown. Reproduce on dev and the S9 first. [M]
-- [0143] **Live restart-looped for 3.4 days and nothing alerted** ([0128]); 12-08 it was down 7.5 h
-  and he found it himself. Health is checked only at deploy, and from inside the container, which
-  read "healthy" while live had no network. Alert on `/health` from outside and on restarts. [S]
-- [0144] **A filed problem report waits unread until a session pulls `/feedback`**: his 12-04
-  report sat 2 days. It should reach him or a session without anyone asking. [S]
+- [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause
+  found: commits out of stamp order step every `received_at` cursor over events (`docs/src/sync.md`;
+  probe `~/omni-dev-tools/sync_race_probe.py`). Fixed in `store.rs`; verify on a new dev image. [M]
+- [0147] **Devices keep what the race already lost, both ways** (pull and push cursors alike). Plan:
+  a server route lists event ids; each client diffs once, fetches what it lacks, pushes what the
+  server lacks, rebuilds if anything moved. Routes ship with [0142]'s server release. [M]
 
 - [0140] **An answer's in-text name link is unseen on real data** ([0133]): mock and tests only,
   since real answers wrote a first name, not a full name or confirmed alias. Watch the first real one
