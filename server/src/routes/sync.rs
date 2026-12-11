@@ -2,7 +2,10 @@ use axum::{Json, Router, extract::State, routing::post};
 
 use axum::http::StatusCode;
 use omni_me_core::events::{Event, EventStore, EventType, SurrealEventStore, validate_payload};
-use omni_me_core::sync::{PullRequest, PullResponse, PushRequest, PushResponse};
+use omni_me_core::sync::{
+    EventsRequest, EventsResponse, IdsRequest, IdsResponse, LogPosition, PullRequest, PullResponse,
+    PushRequest, PushResponse,
+};
 
 use crate::AppState;
 
@@ -11,6 +14,57 @@ pub fn sync_routes() -> Router<AppState> {
     Router::new()
         .route("/sync/push", post(push_handler))
         .route("/sync/pull", post(pull_handler))
+        .route("/sync/ids", post(ids_handler))
+        .route("/sync/events", post(events_handler))
+}
+
+/// Ids per `/sync/ids` page. Ids are small, so a phone's whole log is a few pages.
+const IDS_PER_PAGE: u32 = 5_000;
+
+/// Events per `/sync/events` request, the same bound as a pull page.
+const MAX_EVENTS_BY_ID: usize = 500;
+
+/// One page of the log's ids, for a device reconciling what it holds against the server.
+/// `own` lists what the device authored (to find what never arrived here), otherwise
+/// everything else (to find what never reached it).
+async fn ids_handler(
+    State(state): State<AppState>,
+    Json(body): Json<IdsRequest>,
+) -> Result<Json<IdsResponse>, (StatusCode, String)> {
+    let store = SurrealEventStore::new((*state.db).clone());
+    let after = body.after.as_ref().map(|p| (p.received_at, p.id.as_str()));
+    let page = store
+        .get_id_page_after(after, &body.device_id, body.own, IDS_PER_PAGE)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let next = (page.len() == IDS_PER_PAGE as usize)
+        .then(|| page.last().cloned())
+        .flatten()
+        .map(|(id, received_at)| LogPosition { received_at, id });
+    Ok(Json(IdsResponse {
+        ids: page.into_iter().map(|(id, _)| id).collect(),
+        next,
+    }))
+}
+
+/// Whole events by id, for a device fetching what a reconcile found missing.
+async fn events_handler(
+    State(state): State<AppState>,
+    Json(body): Json<EventsRequest>,
+) -> Result<Json<EventsResponse>, (StatusCode, String)> {
+    if body.ids.len() > MAX_EVENTS_BY_ID {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("too many ids: {} (max {MAX_EVENTS_BY_ID})", body.ids.len()),
+        ));
+    }
+    let store = SurrealEventStore::new((*state.db).clone());
+    let events = store
+        .get_by_ids(&body.ids)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(EventsResponse { events }))
 }
 
 const MAX_EVENTS_PER_PUSH: usize = 100;

@@ -62,6 +62,8 @@ async fn init_schema(db: &Surreal<Db>) -> Result<(), DbError> {
         -- the background pusher used a post-pull *server* cursor as its push
         -- `since`, skipping local work at or below it.
         DEFINE FIELD IF NOT EXISTS last_push_received_at ON sync_state TYPE option<datetime>;
+        -- The last reconcile pass this device completed against its server.
+        DEFINE FIELD IF NOT EXISTS reconciled ON sync_state TYPE option<int>;
 
         -- The one text analyzer, shared by every full-text index in the app.
         --

@@ -506,6 +506,95 @@ impl SurrealEventStore {
         Self { db }
     }
 
+    /// One page of event ids in log order, resuming strictly after `after`: the events
+    /// `device` authored when `own`, else everyone else's. What a reconcile diffs against.
+    pub async fn get_id_page_after(
+        &self,
+        after: Option<(DateTime<Utc>, &str)>,
+        device: &str,
+        own: bool,
+        limit: u32,
+    ) -> Result<Vec<(String, DateTime<Utc>)>, EventError> {
+        #[derive(SurrealValue)]
+        struct IdRow {
+            eid: String,
+            rcv: Option<String>,
+        }
+
+        let device_clause = if own {
+            "device_id = $device"
+        } else {
+            "device_id != $device"
+        };
+        let after_clause = match after {
+            Some(_) => {
+                "AND (received_at > type::datetime($since)
+                    OR (received_at = type::datetime($since) AND meta::id(id) > $eid))"
+            }
+            None => "",
+        };
+        let query = format!(
+            "SELECT meta::id(id) AS eid, <string> received_at AS rcv, received_at
+             FROM events
+             WHERE {device_clause} {after_clause}
+             ORDER BY received_at ASC, eid ASC
+             LIMIT $limit"
+        );
+
+        let mut pending = self
+            .db
+            .query(query.as_str())
+            .bind(("device", device.to_string()))
+            .bind(("limit", limit));
+        if let Some((since, eid)) = after {
+            pending = pending
+                .bind(("since", since.to_rfc3339()))
+                .bind(("eid", eid.to_string()));
+        }
+        let rows: Vec<IdRow> = pending.await?.take(0)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let at = r
+                    .rcv
+                    .as_deref()
+                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                    .map_or(DateTime::<Utc>::UNIX_EPOCH, |dt| dt.with_timezone(&Utc));
+                (r.eid, at)
+            })
+            .collect())
+    }
+
+    /// The events with these ids that this store holds, in log order.
+    pub async fn get_by_ids(&self, ids: &[String]) -> Result<Vec<Event>, EventError> {
+        let mut response = self
+            .db
+            .query(
+                "SELECT meta::id(id) AS eid, event_type, aggregate_id,
+                        <string> timestamp AS ts, timestamp,
+                        <string> received_at AS rcv, received_at,
+                        device_id, payload
+                 FROM events
+                 WHERE meta::id(id) IN $ids
+                 ORDER BY received_at ASC, eid ASC",
+            )
+            .bind(("ids", ids.to_vec()))
+            .await?;
+        let rows: Vec<EventRow> = response.take(0)?;
+        rows.into_iter().map(Event::try_from).collect()
+    }
+
+    /// Every event id this store holds. A reconcile's local side: a set of a phone's whole log
+    /// is a few megabytes, cheaper than one membership query per page.
+    pub async fn all_ids(&self) -> Result<std::collections::HashSet<String>, EventError> {
+        let mut response = self
+            .db
+            .query("SELECT VALUE meta::id(id) FROM events")
+            .await?;
+        let ids: Vec<String> = response.take(0)?;
+        Ok(ids.into_iter().collect())
+    }
+
     /// Shared body for `get_since` and `get_since_limited`.
     ///
     /// Only the two clauses that are structure — the device filter and the

@@ -293,3 +293,89 @@ async fn one_rejected_event_does_not_wedge_the_rest_of_the_push() {
         "push watermark stuck behind the rejected event"
     );
 }
+
+/// A reconcile recovers what the cursors stepped over, both ways: events the server holds that
+/// the device lacks are fetched, and events the device authored that the server lacks are
+/// pushed. Nothing already on both sides moves.
+#[tokio::test]
+async fn reconcile_moves_only_what_each_side_lacks() {
+    let (url, _h) = start_server().await;
+    let http = reqwest::Client::new();
+    let with_id = |device: &str, id: &str| NewEvent {
+        id: Some(id.into()),
+        ..sample_event(device, id)
+    };
+
+    // The server holds three of device-b's events and one of device-a's.
+    http.post(format!("{url}/sync/push"))
+        .json(&PushRequest {
+            device_id: "device-b".into(),
+            events: vec![
+                with_id("device-b", "b-1"),
+                with_id("device-b", "b-2"),
+                with_id("device-b", "b-3"),
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    http.post(format!("{url}/sync/push"))
+        .json(&PushRequest {
+            device_id: "device-a".into(),
+            events: vec![with_id("device-a", "a-1")],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    // Device-a holds b-1, and both of its own events.
+    let local = device_db().await;
+    let store = SurrealEventStore::new(local.clone());
+    for (device, id) in [
+        ("device-b", "b-1"),
+        ("device-a", "a-1"),
+        ("device-a", "a-2"),
+    ] {
+        store.append(with_id(device, id)).await.unwrap();
+    }
+
+    let client = SyncClient::new(url.clone(), "device-a".into());
+    assert_eq!(client.reconciled_pass(&local).await.unwrap(), 0);
+    let outcome = client.reconcile(&local).await.unwrap();
+    assert_eq!((outcome.fetched, outcome.pushed), (2, 1));
+    assert!(outcome.needs_rebuild());
+
+    for id in ["b-2", "b-3"] {
+        assert_eq!(
+            store.get_by_aggregate(id).await.unwrap().len(),
+            1,
+            "{id} not fetched"
+        );
+    }
+    let server: PullResponse = http
+        .post(format!("{url}/sync/pull"))
+        .json(&PullRequest {
+            device_id: "verifier".into(),
+            since: DateTime::<Utc>::UNIX_EPOCH,
+        })
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        server.events.iter().any(|e| e.id == "a-2"),
+        "a-2 not pushed"
+    );
+
+    // Nothing is left to move, and the pass is recorded.
+    let again = client.reconcile(&local).await.unwrap();
+    assert_eq!((again.fetched, again.pushed), (0, 0));
+    client.mark_reconciled(&local, 1).await.unwrap();
+    assert_eq!(client.reconciled_pass(&local).await.unwrap(), 1);
+}

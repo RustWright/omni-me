@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 use crate::db::Database;
 use crate::events::{Event, ProjectionRunner};
 
-use super::client::SyncClient;
+use super::client::{RECONCILE_PASS, SyncClient};
 
 /// Default quiet interval between background pulls.
 pub const DEFAULT_PULL_INTERVAL: Duration = Duration::from_secs(20);
@@ -137,6 +137,7 @@ async fn run_loop(inner: Arc<Inner>) {
         _ = tokio::time::sleep(inner.warmup) => {}
     }
     pull_once(&inner).await;
+    reconcile_once(&inner).await;
 
     loop {
         tokio::select! {
@@ -176,6 +177,49 @@ async fn apply_in_chunks(
         tracing::info!(done, total, failed, "auto-pull projecting");
     }
     failed
+}
+
+/// Recover what a sync cursor stepped over, once per [`RECONCILE_PASS`]: `docs/src/sync.md`.
+/// A server without the routes answers 404, and the pass is retried next launch.
+async fn reconcile_once(inner: &Arc<Inner>) {
+    match inner.client.reconciled_pass(&inner.db).await {
+        Ok(pass) if pass >= RECONCILE_PASS => return,
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(error = %e, "reconcile: could not read the last pass");
+            return;
+        }
+    }
+    let outcome = match inner.client.reconcile(&inner.db).await {
+        Ok(outcome) => outcome,
+        Err(e) => {
+            tracing::info!(error = %e, "reconcile not done; retried next launch");
+            return;
+        }
+    };
+    tracing::info!(
+        fetched = outcome.fetched,
+        pushed = outcome.pushed,
+        wiped = outcome.wiped,
+        "reconciled with the server"
+    );
+    if outcome.needs_rebuild() {
+        // A failure leaves the rebuild owed, and the next launch runs it.
+        if let Err(e) = inner.projections.rebuild().await {
+            tracing::warn!(error = %e, "rebuild after a reconcile failed");
+        }
+        let _ = inner.outcomes.send(PullEvent::Applied {
+            pulled: outcome.fetched,
+            failed: 0,
+        });
+    }
+    if let Err(e) = inner
+        .client
+        .mark_reconciled(&inner.db, RECONCILE_PASS)
+        .await
+    {
+        tracing::warn!(error = %e, "reconcile done but not recorded; it reruns next launch");
+    }
 }
 
 async fn pull_once(inner: &Arc<Inner>) {

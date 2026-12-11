@@ -7,6 +7,10 @@ use tokio::sync::Mutex;
 use crate::db::Database;
 use crate::events::{Event, EventStore, NewEvent, SurrealEventStore};
 
+mod reconcile;
+pub(crate) use reconcile::RECONCILE_PASS;
+pub use reconcile::ReconcileOutcome;
+
 /// The server caps `/sync/push` at 100 events AND a 256 KiB request body
 /// (`DefaultBodyLimit`). Chunk pushes to stay under BOTH: a fixed count of 100
 /// large transaction events overflows the byte limit (413 Payload Too Large),
@@ -85,6 +89,40 @@ pub struct PullRequest {
 pub struct PullResponse {
     pub events: Vec<Event>,
     pub sync_timestamp: DateTime<Utc>,
+}
+
+/// A position in the server's log, `(received_at, id)`: where an id listing resumes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogPosition {
+    pub received_at: DateTime<Utc>,
+    pub id: String,
+}
+
+/// Request body for POST /sync/ids: the server's event ids, this device's own when `own`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct IdsRequest {
+    pub device_id: String,
+    pub own: bool,
+    pub after: Option<LogPosition>,
+}
+
+/// Response from POST /sync/ids. `next` is `None` on the last page.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct IdsResponse {
+    pub ids: Vec<String>,
+    pub next: Option<LogPosition>,
+}
+
+/// Request body for POST /sync/events: whole events, by id.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EventsRequest {
+    pub ids: Vec<String>,
+}
+
+/// Response from POST /sync/events, in log order. Ids the server does not hold are left out.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EventsResponse {
+    pub events: Vec<Event>,
 }
 
 /// Outcome of a pull-only call. Exposes the raw pulled events so callers can
@@ -228,26 +266,9 @@ impl SyncClient {
             }
 
             for event in &page.events {
-                // The stored copy, not the server's: its `received_at` is this device's stamp,
-                // which is the clock the projection bookmark compares against.
-                let stored = store
-                    .append(NewEvent::from(event))
-                    .await
-                    .map_err(|e| SyncError::Local(e.to_string()))?;
+                let (stored, removed) = self.store_remote(&store, db, event).await?;
                 pulled_events.push(stored);
-                // Applied in log order: what precedes the wipe record is what the
-                // server destroyed, and what follows it (a re-import) must stay.
-                if let Some(wipe) = self.remote_wipe(event) {
-                    // Marked before the delete: a kill between them owes a rebuild
-                    // that finds nothing to remove, never the reverse (L-W14).
-                    crate::events::ProjectionRunner::mark_rebuild_owed(db)
-                        .await
-                        .map_err(|e| SyncError::Local(e.to_string()))?;
-                    wiped += store
-                        .purge_features_before(&wipe.known_features(), Some(wipe.initiated_at))
-                        .await
-                        .map_err(|e| SyncError::Local(e.to_string()))?;
-                }
+                wiped += removed;
             }
 
             // Advance after appending, per page rather than per call: a
@@ -273,6 +294,36 @@ impl SyncClient {
             new_timestamp: cursor,
             wiped,
         })
+    }
+
+    /// Store one event from the server and follow it if it is a remote wipe. Returns the stored
+    /// copy and how many local events the wipe removed. Events must arrive in log order: what
+    /// precedes the wipe record is what the server destroyed, and what follows it must stay.
+    async fn store_remote(
+        &self,
+        store: &SurrealEventStore,
+        db: &Database,
+        event: &Event,
+    ) -> Result<(Event, usize), SyncError> {
+        // The stored copy, not the server's: its `received_at` is this device's stamp, which is
+        // the clock the projection bookmark compares against.
+        let stored = store
+            .append(NewEvent::from(event))
+            .await
+            .map_err(|e| SyncError::Local(e.to_string()))?;
+        let Some(wipe) = self.remote_wipe(event) else {
+            return Ok((stored, 0));
+        };
+        // Marked before the delete: a kill between them owes a rebuild that finds nothing to
+        // remove, never the reverse (L-W14).
+        crate::events::ProjectionRunner::mark_rebuild_owed(db)
+            .await
+            .map_err(|e| SyncError::Local(e.to_string()))?;
+        let removed = store
+            .purge_features_before(&wipe.known_features(), Some(wipe.initiated_at))
+            .await
+            .map_err(|e| SyncError::Local(e.to_string()))?;
+        Ok((stored, removed))
     }
 
     /// A feature wipe another node performed, which this device follows (user,

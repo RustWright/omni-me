@@ -40,6 +40,23 @@ from one person's devices. Nothing measured was ever bound by append throughput.
 - A clock that steps back across a restart. The first stamp after the restart can fall below the
   last one before it.
 
+## Recovering what was already lost
+
+The lock stops new losses. It does not return events a device stepped over before it, in
+either direction: the push watermark had the same race on each device. So each client
+reconciles once (`RECONCILE_PASS`), right after its first pull:
+
+1. It lists the server's event ids (`/sync/ids`) and fetches the ones it lacks
+   (`/sync/events`), in log order, following any wipe among them.
+2. It lists what the server holds of its own events and pushes the rest.
+3. If anything was fetched, it rebuilds its projections. The fetched events are older than
+   what the projections already folded, and applying an old edit after a newer one would
+   overwrite it.
+
+The rebuild is marked owed before the first fetched event is stored, so a kill mid-way still
+ends in a rebuild. A server without the routes answers 404, and the pass is retried at the
+next launch.
+
 ## Each node stamps its own copy
 
 A pulled event is stored with this node's stamp, and the projections are handed that stored copy,
