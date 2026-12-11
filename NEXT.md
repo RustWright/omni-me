@@ -6,13 +6,10 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 
 ## ▶ NEXT ACTION — [0149] find the notes keyspace cost (state in `tasks.md`), then [0147], then [0145]
 ⛔ Don't open the app on the S9 until [0149]'s fix is installed (data kept, his call): each launch
-OOMs it and kills Tailscale (restart: `adb connect 192.168.1.32:5555`, launch `com.tailscale.ipn`).
-Off-phone repro: `~/omni-dev-tools/gen_journal_autosaves.py HUB 3 1000 [tiny]` into a throwaway
-hub, then the agent image under `--memory 3600m`. Then read
-the `device_id audit` line: `probe-w0-488b20` + `probe-w1-488b20` must total 5,250, and point it back
-at dev's box URL, port 3001 (`~/omni-dev-tools/cdp/s9eval.sh`, `update_server_url`, restart).
-⛔ Dev's server on the box stays stopped (12-08 outage): dev testing runs on a laptop hub, the dev
-image under local Docker with a throwaway data dir, the S9 over the tailnet. No cargo build here.
+OOMs it and kills Tailscale (restart via `adb connect 192.168.1.32:5555`, launch `com.tailscale.ipn`).
+Repro: `~/omni-dev-tools/gen_journal_autosaves.py HUB 3 1000 [tiny]`, agent at `--memory 3600m`.
+Then the S9's `device_id audit`: `probe-w0/w1-488b20` total 5,250; point it back at dev's box, :3001.
+⛔ Dev's server on the box stays stopped (12-08 outage): dev runs on laptop hubs under local Docker.
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new
 reports also become issues daily (`gh issue list -R RustWright/omni-me-private -l feedback`).
 **Dev credits are approved per session**; ask before the first model run.
