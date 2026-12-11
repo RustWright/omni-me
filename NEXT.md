@@ -23,8 +23,8 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 ⛔ **Never `cargo build`/`test` here** (`project-dev-machines-and-build-limits`); capped clippy/check and the mock demo are fine.
 
 ## ⛔ Waiting on him
-- **[0128] live memory:** his choice is recorded (overlay log, 12-06); held until he picks the time.
-  The next deploy restarts live into its compaction loop, and carries [0142]'s fix and [0147]'s routes.
+- **[0128] live memory:** runs in the release's downtime (his call 12-11). Release order: review
+  ([0148], his rule) → off-box compaction → server deploy → apps → his final test pass.
 - **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
   check, 107), and the contacts seed import (105).
 - **[0127] Google Cloud setup, walked through live**: project, API and service account done 12-11

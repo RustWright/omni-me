@@ -55,7 +55,8 @@ builds follow them.
   gates people on `zero_retention`, nothing gates the calendar. Gate it the same way. [S]
 - [0128] **Live OOM-loops on restart:** SurrealKV's startup compaction needs ~2.1 GB against a
   1500m cap. It happened on live 12-02 to 12-05 (13,073 restarts, then recovered alone); evidence
-  and his decision (12-06, held until he picks the time) in overlay `DECISION_LOG_2026-12-06.md`.
+  and his decision (option B) in overlay `DECISION_LOG_2026-12-06.md`. His call 12-11: run it in
+  the release's downtime window; the phone works offline meanwhile, and the box is not enlarged.
   Any change to live's cap restarts live. Never test on the box
   (`feedback-no-memory-experiments-beside-live`). [S]
 - [0110] **People build:** mentions, facts, resolution, pickers and group cards (102–104), merge
@@ -72,6 +73,10 @@ builds follow them.
 - [0134] **Assistant person lookup and cited facts: verified on dev** (11-28; his S9 cards cleared
   12-06). Left, his go: `zero_retention = true` on live's `[llm.interactive]` at the release (his
   provider check, 107), and the contacts seed import (105). [S]
+
+- [0148] **A full code review of the push before anything is released** (his rule, 12-11): ~590
+  commits since v1.2.8. The `reviews/` perspectives, as Cycle 5 ran them, then the fixes. Its own
+  fresh session, after the build items above close. [L]
 
 ## Waiting on his decision
 

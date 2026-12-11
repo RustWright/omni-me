@@ -1057,6 +1057,13 @@ size   = "M"
 ref    = "tasks.md § Design calls"
 
 [[task]]
+id     = "omni-me-0148"
+title  = "Full code review of the push before release"
+status = "todo"
+size   = "L"
+ref    = "tasks.md § Cycle 6"
+
+[[task]]
 id     = "omni-me-0147"
 title  = "Phones recover the events the sync race already lost"
 status = "todo"
