@@ -5,8 +5,10 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
 ## ▶ NEXT ACTION — [0142] reproduce the retention mismatch on dev and the S9
-⛔ Dev's server is stopped since live's 12-08 outage (overlay `DECISION_LOG_2026-12-06.md`); ask him
-before starting it again. Settle "never received" versus "not applied" from the S9's own DB, then fix. Then [0143], [0144], and [0135] (release blocker), [0138], [0139].
+⛔ Dev's server on the box stays stopped (live's 12-08 outage). His call 12-11: dev testing runs on a
+laptop hub instead, the dev server image under local Docker with a throwaway data dir and the S9
+over the tailnet (no cargo build here). His phone's state is not inspectable, so: read the pull
+cursor for an out-of-order-commit race, then stress concurrent pushes and purges against pulls. Then [0143], [0144], and [0135] (release blocker), [0138], [0139].
 His process (12-06): I stress-test on dev toward the complete product; his part is the final
 testing pass before release (`project-he-tests-at-the-end-not-along-the-way`).
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start.
