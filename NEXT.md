@@ -4,14 +4,16 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0142] reproduce the retention mismatch on dev and the S9
-⛔ Dev's server on the box stays stopped (live's 12-08 outage). His call 12-11: dev testing runs on a
-laptop hub instead, the dev server image under local Docker with a throwaway data dir and the S9
-over the tailnet (no cargo build here). His phone's state is not inspectable, so: read the pull
-cursor for an out-of-order-commit race, then stress concurrent pushes and purges against pulls. Then [0143], [0144], and [0135] (release blocker), [0138], [0139].
+## ▶ NEXT ACTION — [0147] verify the reconcile on the S9, then [0138], [0139]
+Dev APK 1.2.17-dev carries it. Test: an old-image hub (no `/sync/ids`) with writers pushing while the
+S9 pulls, so it steps over events; then the fixed image on the same data dir, relaunch, and the S9
+must fetch exactly what it missed and rebuild. Probe: `~/omni-dev-tools/sync_race_probe.py`.
+⛔ Dev's server on the box stays stopped (12-08 outage): dev testing runs on a laptop hub, the dev
+image under local Docker with a throwaway data dir, the S9 over the tailnet. No cargo build here.
 His process (12-06): I stress-test on dev toward the complete product; his part is the final
 testing pass before release (`project-he-tests-at-the-end-not-along-the-way`).
-⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start.
+⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new
+reports also become issues daily (`gh issue list -R RustWright/omni-me-private -l feedback`).
 **Dev credits are approved per session**; ask before the first model run.
 Dev runs: `~/omni-dev-tools/chat_rerun_dev.sh <agent tag> "<question>"|thread=<id>`. adb and the
 box by tailnet IP (`tailscale status`): MagicDNS fails in WSL for adb.
@@ -25,6 +27,7 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 
 ## ⛔ Waiting on him
 - **[0128] live memory:** his choice is recorded (overlay log, 12-06); held until he picks the time.
+  The next server deploy also carries [0142]'s sync fix and [0147]'s routes, server before phones.
 - **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
   check, 107), and the contacts seed import (105).
 - **[0127] Google Cloud setup, walked through live**: project, API and service account done 12-11

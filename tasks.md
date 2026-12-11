@@ -127,9 +127,10 @@ builds follow them.
 
 ## Bugs
 
-- [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause
-  found: commits out of stamp order step every `received_at` cursor over events (`docs/src/sync.md`;
-  probe `~/omni-dev-tools/sync_race_probe.py`). Fixed in `store.rs`; verify on a new dev image. [M]
+- [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause:
+  commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).
+  Fixed (`776f56e`), verified on a dev image: probe missed 0 of 7,972, was 1,051 of 2,824. Ships to
+  live with the next server deploy, which waits for his [0128] slot. [S]
 - [0147] **Devices keep what the race already lost, both ways.** Built (`client/reconcile.rs`,
   `docs/src/sync.md`), integration-tested in CI only. Verify on dev: a hub missing events, the
   S9 reconciling against it. Server routes ship before the phone release that runs it. [M]
@@ -142,10 +143,9 @@ builds follow them.
   just proposed…", after a lookup ended on an offer). Fixed in wording (`9e222cd`, `claims.rs`);
   unverified on a model. Check it at the next dev question that ends on an offer. [XS]
 
-- [0135] **A new projection replays the whole log through every projection on first launch**
-  (verified, `projection.rs` `catch_up` takes the oldest mark): 15 min on the dev agent when
-  `people` arrived (11-27). Phones pay it on the release carrying [0129]; fix or accept first. On the
-  S9 (1.2.11-dev to 1.2.12-dev): about 4 min before any command answered. [S–M]
+- [0135] **A new projection replayed the whole log through every projection on first launch.**
+  Fixed (`c95ce74`): each projection gets only the events after its own mark. Unmeasured: time the
+  S9's first launch on the release carrying [0129]; it was about 4 min (1.2.11 to 1.2.12-dev). [S]
 - [0136] **Leaving Journal before the editor bundle loads kills the wasm** (seen in the mock render,
   11-27): `destroyEditor` is called before `editor.rs`'s lazy inject defines it, and the app
   panics. Guard the call on the function existing; check whether the device app can hit it. [S]
