@@ -996,7 +996,7 @@ ref    = "tasks.md § Bugs"
 [[task]]
 id     = "omni-me-0138"
 title  = "A belief about someone else is refused only in the prompt"
-status = "todo"
+status = "done"
 size   = "S"
 ref    = "tasks.md § Design calls"
 

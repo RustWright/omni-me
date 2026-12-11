@@ -4,7 +4,7 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0147] verify the reconcile on the S9, then [0138], [0139]
+## ▶ NEXT ACTION — [0147] verify the reconcile on the S9, then [0139]
 Dev APK 1.2.17-dev carries it. Test: an old-image hub (no `/sync/ids`) with writers pushing while the
 S9 pulls, so it steps over events; then the fixed image on the same data dir, relaunch, and the S9
 must fetch exactly what it missed and rebuild. Probe: `~/omni-dev-tools/sync_race_probe.py`.

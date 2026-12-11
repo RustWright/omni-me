@@ -95,10 +95,6 @@ builds follow them.
   contacts, and he ruled both a hand-kept list and hand review unreliable at seed-import scale.
   Blocks the contacts seed import ([0115], [0134]). Candidates in overlay `DECISION_LOG_2026-11-28.md`. [M]
 
-- [0138] **A belief about someone else is refused only in the prompt** (102). On dev the model
-  filed a contact's trip as a belief. No field separates "about him, citing a person" from "about
-  that person"; propose a deterministic guard or accept prompt-only. [S]
-
 - [0083] **Path-scoped rules kept out of the public repo** (they never load via a symlink). A,
   my pick: `~/.claude/rules/omni-me/`, if a test shows user rules load from subfolders. B:
   gitignored `.claude/rules/`, hook-synced both ways. Test at implementation; then move traps. [M]

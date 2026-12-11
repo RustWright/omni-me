@@ -24,6 +24,10 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   question first. `belief.record` is refused until the run has listed a date range reaching
   the last 30 days. The daily check-in proposes retiring beliefs that no longer hold, and
   it is off by default.
+- **138.** A belief may name other people, and nothing in code refuses one that does: some
+  conclusions about him only make sense alongside someone else, and which models may read
+  beliefs is settled by which seats he trusts, not by the text. A misfiled belief is caught at
+  the ask-only approval (4). A known-name guard on `belief.record` was the alternative ([0138]).
 - **5.** The archive is a filing cabinet, not an inbox: no badge. Emails render in the archive.
   It is not a mail client. The mailbox is never written to (`EXAMINE`). Gmail write-back is
   the stated destination once trust is built: deferred, not rejected.
