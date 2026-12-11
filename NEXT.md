@@ -4,10 +4,10 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0147] verify the reconcile on the S9, then [0139]
-Dev APK 1.2.17-dev carries it. Test: an old-image hub (no `/sync/ids`) with writers pushing while the
-S9 pulls, so it steps over events; then the fixed image on the same data dir, relaunch, and the S9
-must fetch exactly what it missed and rebuild. Probe: `~/omni-dev-tools/sync_race_probe.py`.
+## ▶ NEXT ACTION — [0147] last check on the S9, then restore its server URL
+Its tailnet link kept dropping (relay only). Relaunch the app and read the `device_id audit` line:
+`probe-w0-488b20` + `probe-w1-488b20` must total 5,250. Then point it back at dev's box URL, port
+3001 (`~/omni-dev-tools/cdp/s9eval.sh`, `update_server_url`, restart). Its ~5k probe tombstones are harmless.
 ⛔ Dev's server on the box stays stopped (12-08 outage): dev testing runs on a laptop hub, the dev
 image under local Docker with a throwaway data dir, the S9 over the tailnet. No cargo build here.
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new

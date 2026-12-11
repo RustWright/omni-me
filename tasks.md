@@ -127,9 +127,9 @@ builds follow them.
   commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).
   Fixed (`776f56e`), verified on a dev image: probe missed 0 of 7,972, was 1,051 of 2,824. Ships to
   live with the next server deploy, which waits for his [0128] slot. [S]
-- [0147] **Devices keep what the race already lost, both ways.** Built (`client/reconcile.rs`,
-  `docs/src/sync.md`), integration-tested in CI only. Verify on dev: a hub missing events, the
-  S9 reconciling against it. Server routes ship before the phone release that runs it. [M]
+- [0147] **Devices keep what the race already lost, both ways.** Built (`client/reconcile.rs`).
+  On the S9 (1.2.17-dev, 12-11) it stepped over events on a pre-fix hub, then reconciled on the
+  fixed one: fetched 395, pushed 391. Left: its audit must show all 5,250 probe events. [S]
 
 - [0140] **An answer's in-text name link is unseen on real data** ([0133]): mock and tests only,
   since real answers wrote a first name, not a full name or confirmed alias. Watch the first real one
