@@ -905,7 +905,7 @@ fn cap(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::{NotesProjection, Projection, RoutinesProjection};
+    use crate::events::{NotesProjection, RoutinesProjection};
     use crate::llm::chat::ChatResponse;
     use crate::llm::{LlmResponse, ToolCall, ToolDef};
     use async_trait::async_trait;
@@ -1030,8 +1030,7 @@ mod tests {
     #[tokio::test]
     async fn a_ledger_refusal_is_recorded_as_refused() {
         let db = test_db().await;
-        crate::events::BudgetProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::BudgetProjection, &db)
             .await
             .unwrap();
         db.query(

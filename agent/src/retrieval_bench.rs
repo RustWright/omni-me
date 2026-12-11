@@ -18,7 +18,7 @@ use omni_me_core::config::{
     ConfigKey, ConfigMap, ConfigValue, Feature, RERANK_MODEL_VALUES, ResolvedConfig,
 };
 use omni_me_core::db::Database;
-use omni_me_core::events::{NotesProjection, Projection};
+use omni_me_core::events::NotesProjection;
 use omni_me_core::process::rss_kb;
 
 /// How many results a case asks for. Wider than anyone would read, so the scorecard
@@ -685,8 +685,7 @@ async fn seed_corpus(dir: &std::path::Path) -> Result<Database, String> {
     let db = omni_me_core::db::connect(path.to_str().ok_or("non-utf8 scratch path")?)
         .await
         .map_err(|e| e.to_string())?;
-    NotesProjection
-        .init_schema(&db)
+    omni_me_core::events::init_with_search(&NotesProjection, &db)
         .await
         .map_err(|e| e.to_string())?;
 

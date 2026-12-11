@@ -1639,8 +1639,7 @@ mod tests {
 
     async fn doc_db() -> Database {
         let db = crate::db::test_db().await;
-        crate::events::DocumentsProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::DocumentsProjection, &db)
             .await
             .unwrap();
         db
