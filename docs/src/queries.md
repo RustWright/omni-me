@@ -33,8 +33,10 @@ so the cost follows how many keys sit under the notes tables, not the row-by-row
 
 Off the phone, an agent capped at 3.6 GB replayed 3,003 journal autosaves of entries growing
 from 300 to 1,300 words in 342 s, peaking near 950 MB. The same count of 5-word autosaves took
-129 s and 203 MB. The cost scales with entry length, which is what indexing every term on
-every save predicts; separating that from row size needs the same run without the index.
+129 s and 203 MB. An A/B on the same log and code settled the cause: with the journal's
+full-text index the replay peaked at 843 MB, took 276 s and left 230 MB on disk; without it,
+101 MB, 104 s and 46 MB. Every autosave re-indexes every term of the entry, and the index keeps
+what each save wrote. The app never queries these indexes. Only the agent searches with them.
 
 The same shape sat in the server's sync pull, which pages the log for every device on every
 pull, and in 16 other list queries.

@@ -136,8 +136,9 @@ builds follow them.
   and the clear alone went 298 MB → 1,177 MB. 1.2.19 named it: the notes clear, +827 MB (its
   full-text tables). 1.2.20 (`fb82cd4`) REMOVE TABLE died as fast: the cost is the notes
   keyspace. Off-phone (agent, 3.6 GB cap): 3,003 autosaves of 300→1,300 words replay in 342 s at
-  ~950 MB, 5-word ones in 129 s at 203 MB. The S9 holds his phone's 3,560 events. Next: an A/B
-  without the journal full-text index (public exp branch + `docker pull`, his go). [M]
+  ~950 MB, 5-word ones in 129 s at 203 MB. The S9 holds his phone's 3,560 events. A/B (12-11,
+  same log and code): journal full-text index on 843 MB / 276 s / 230 MB disk, off 101 MB /
+  104 s / 46 MB. The app never queries these indexes; only the agent searches. Fix is his call. [M]
 
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause:
   commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).
