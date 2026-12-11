@@ -13,6 +13,9 @@ use super::store::{Event, EventError, EventStore, SurrealEventStore};
 /// against the fold, small enough that a page is a few tens of megabytes.
 const REPLAY_PAGE: u32 = 500;
 
+/// Where a projection's catch-up resumes: its last applied event's `(received_at, id)`.
+type Mark = (chrono::DateTime<chrono::Utc>, String);
+
 /// A projection transforms events into read-optimized views.
 #[async_trait]
 pub trait Projection: Send + Sync {
@@ -132,7 +135,6 @@ impl ProjectionRunner {
             // - no row: never ran, so replay the whole log (a `now` seed silently skipped the
             //   cold-start backfill forever);
             // - row with the field NONE: an upgrading install, already caught up.
-            // Replaying through caught-up projections is accepted; they are idempotent.
             let seed = if stored.is_none() {
                 chrono::DateTime::UNIX_EPOCH
             } else {
@@ -225,37 +227,68 @@ impl ProjectionRunner {
         let registered: std::collections::BTreeSet<&str> =
             self.projections.iter().map(|p| p.name()).collect();
 
-        // The oldest watermark across registered projections — they advance
-        // together, so the min only matters when the registered set changes: a
-        // newly-added or re-enabled projection can't skip history.
-        // The event id rides along with the timestamp so the resume point is a
-        // keyset cursor. Without it a watermark sitting on a shared
-        // `received_at` either re-applies its neighbours or skips them.
-        let Some((since, last_id)) = rows
+        // Each mark is a keyset cursor, `(received_at, id)`: a timestamp alone, sitting on a shared
+        // `received_at`, either re-applies its neighbours or skips them.
+        let marks: Vec<(String, Mark)> = rows
             .into_iter()
-            .filter(|row| {
-                row.name
-                    .as_deref()
-                    .is_some_and(|name| registered.contains(name))
-            })
             .filter_map(|row| {
+                let name = row.name.filter(|name| registered.contains(name.as_str()))?;
                 let at = chrono::DateTime::parse_from_rfc3339(row.lr.as_deref()?)
                     .ok()
                     .map(|dt| dt.with_timezone(&chrono::Utc))?;
-                Some((at, row.lid.unwrap_or_default()))
+                Some((name, (at, row.lid.unwrap_or_default())))
             })
-            .min()
-        else {
+            .collect();
+        if marks.is_empty() {
             return Ok(0);
-        };
+        }
 
-        let (seen, failed) = self
-            .replay_paged(Some((since, last_id)), None, REPLAY_PAGE)
-            .await?;
+        let (seen, failed) = self.replay_after_marks(&marks, REPLAY_PAGE).await?;
         if failed > 0 {
             tracing::warn!(failed, "some events could not be replayed during catch-up");
         }
         Ok(seen)
+    }
+
+    /// One pass over the log from the oldest mark, each projection handed only the events after
+    /// its own. Returns `(events read, failed applies)`. A new projection replays history alone:
+    /// replaying it through every caught-up neighbour cost a phone minutes on first launch.
+    async fn replay_after_marks(
+        &self,
+        marks: &[(String, Mark)],
+        page_size: u32,
+    ) -> Result<(usize, usize), EventError> {
+        let store = SurrealEventStore::new(self.db.clone());
+        let mut cursor = marks.iter().map(|(_, mark)| mark.clone()).min();
+        let (mut seen, mut failed) = (0usize, 0usize);
+
+        loop {
+            let borrowed = cursor.as_ref().map(|(at, id)| (*at, id.as_str()));
+            let page = store.get_page_after(borrowed, page_size).await?;
+            let Some(last) = page.last() else { break };
+            cursor = Some((
+                last.received_at.unwrap_or_else(chrono::Utc::now),
+                last.id.clone(),
+            ));
+            seen += page.len();
+            for (name, (at, id)) in marks {
+                let after: Vec<Event> = page
+                    .iter()
+                    .filter(|e| {
+                        let position = e.received_at.unwrap_or(chrono::DateTime::UNIX_EPOCH);
+                        (position, e.id.as_str()) > (*at, id.as_str())
+                    })
+                    .cloned()
+                    .collect();
+                if !after.is_empty() {
+                    failed += self
+                        .apply_events_scoped(&after, Some(&[name.as_str()]))
+                        .await;
+                }
+            }
+        }
+
+        Ok((seen, failed))
     }
 
     /// Apply a batch of events through all matching projections, fail-fast:
@@ -1198,10 +1231,13 @@ mod tests {
             3,
             "re-enabling a feature did not replay the history it missed"
         );
-        // The already-current projection sees those events a second time, which
-        // is why every projection has to be idempotent — `JournalFile` keys its
-        // appends for exactly this reason.
-        assert_eq!(counting.load(Ordering::SeqCst), 6);
+        // The already-current projection is not handed them again: replaying history through
+        // every neighbour is what made a new projection cost a phone minutes.
+        assert_eq!(
+            counting.load(Ordering::SeqCst),
+            3,
+            "a caught-up projection replayed history another one needed"
+        );
     }
 
     /// Bumping `version()` must actually rebuild. It used to be write-only —
