@@ -13,7 +13,7 @@ use super::store::{Event, EventError, EventStore, SurrealEventStore};
 /// against the fold, small enough that a page is a few tens of megabytes.
 const REPLAY_PAGE: u32 = 500;
 /// A replay logs progress and memory this often, the only view of it on a phone.
-const REPLAY_LOG_EVERY: usize = 10_000;
+const REPLAY_LOG_EVERY: usize = 2_000;
 
 /// Where a projection's catch-up resumes: its last applied event's `(received_at, id)`.
 type Mark = (chrono::DateTime<chrono::Utc>, String);
@@ -497,6 +497,7 @@ impl ProjectionRunner {
         {
             proj.init_schema(&self.db).await?;
             proj.clear_tables(&self.db).await?;
+            tracing::info!(projection = proj.name(), rss_kb = ?crate::process::rss_kb(), "cleared");
             rebuilding.push(proj.name());
         }
         tracing::info!(

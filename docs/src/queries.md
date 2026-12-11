@@ -36,5 +36,5 @@ Every other value stays bound. `scripts/check-query-limits.py` fails CI on a `LI
 `START $` anywhere in Rust source.
 
 A literal limit bounds the sort, not the scan: a query whose `WHERE` cannot use an index still
-reads every row. The rebuild logs its resident memory (`rss_kb`) before clearing, after
-clearing, every 10,000 events and at the end, so a phone that still grows shows where.
+reads every row. The rebuild logs its resident memory (`rss_kb`) before clearing, after each
+projection's clear, every 2,000 events and at the end, so a phone that still grows shows where.
