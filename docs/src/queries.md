@@ -22,9 +22,16 @@ The projection rebuild reads the event log in pages of 500, ordered by `received
 bound limit, every page decoded every event after its cursor, payloads included, so the first
 page held the whole log. On a 3.6 GB phone a rebuild owed after a sync reconcile climbed to
 2 GB within 16 seconds. Android's low-memory killer then took Tailscale and the app, and the
-next launch started the same rebuild again. How much of that 2 GB the full sort accounts for
-is what the logging below measures. Memory also rose while the tables were cleared, before
-the replay began.
+next launch started the same rebuild again.
+
+The full sort was not most of it. With literal limits the phone still peaked at 1.9 GB, and
+logging after each projection's clear put 827 of the first 960 MB on one statement:
+`DELETE FROM journal_entries; DELETE FROM generic_notes`. Both tables carry full-text indexes,
+so a row-by-row delete takes every entry back out of them. The engine's bookkeeping for that
+looks bounded in the source, so the exact cause inside SurrealDB is not established. What is
+established is the cure on our side: a projection that is about to be replayed from scratch
+needs no row-by-row delete, so the notes projection drops and redefines its tables
+(`REMOVE TABLE` deletes the key range, indexes included).
 
 The same shape sat in the server's sync pull, which pages the log for every device on every
 pull, and in 16 other list queries.

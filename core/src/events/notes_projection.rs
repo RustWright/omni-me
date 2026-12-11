@@ -94,13 +94,16 @@ impl Projection for NotesProjection {
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {
+        // REMOVE, not DELETE: a per-row DELETE through the full-text indexes took a
+        // 3.6 GB phone from 270 MB to 1.1 GB (`docs/src/queries.md`). This file is the
+        // tables' only definer, so redefining them here loses nothing.
         db.query(
-            "DELETE FROM journal_entries;
-             DELETE FROM generic_notes;",
+            "REMOVE TABLE IF EXISTS journal_entries;
+             REMOVE TABLE IF EXISTS generic_notes;",
         )
         .await?
         .check()?;
-        Ok(())
+        self.init_schema(db).await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {

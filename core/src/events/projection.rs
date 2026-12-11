@@ -13,7 +13,7 @@ use super::store::{Event, EventError, EventStore, SurrealEventStore};
 /// against the fold, small enough that a page is a few tens of megabytes.
 const REPLAY_PAGE: u32 = 500;
 /// A replay logs progress and memory this often, the only view of it on a phone.
-const REPLAY_LOG_EVERY: usize = 2_000;
+const REPLAY_LOG_EVERY: usize = 500;
 
 /// Where a projection's catch-up resumes: its last applied event's `(received_at, id)`.
 type Mark = (chrono::DateTime<chrono::Utc>, String);
