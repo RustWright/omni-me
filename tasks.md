@@ -142,9 +142,9 @@ builds follow them.
   agent all; a host removes the rest at start. 1.2.21 on the S9: 13 removals cost ~0-4 MB
   each, but notes clear +342 MB and the first 1,000 replayed events +925 MB, killed at 1.8 GB.
   ✅ Fresh store, same S9 and history (13,345): full rebuild completes at 401 MB (notes clear
-  +47, first 1,000 events +28). The old store, not the code, was the rest. Left: how a bloated
-  device (his phone) gets its one reset + resync at release (design call, his), and live's
-  index removal measured off-box on a copy before the server deploy. [M]
+  +47, first 1,000 events +28). The old store, not the code, was the rest. Left: his phone's one
+  reset + resync (parked to release planning, his call 12-11), and live's index removal
+  measured off-box on [0128]'s copy before the server deploy. Must ship in the next release. [M]
 
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause:
   commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).

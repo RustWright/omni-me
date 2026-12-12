@@ -21,8 +21,8 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 ⛔ **Never `cargo build`/`test` here** (`project-dev-machines-and-build-limits`); capped clippy/check and the mock demo are fine.
 
 ## ⛔ Waiting on him
-- **[0149] his phone's one reset:** its store carries years of index bloat, and [0147] makes it owe
-  a rebuild on upgrade. How it resets and resyncs at release is his design call (`tasks.md`).
+- **[0149] his phone's one reset:** parked to release planning (his call 12-11); raise it there with
+  the options (automatic on upgrade vs a guided manual step), not before.
 - **[0128] live memory:** runs in the release's downtime (his call 12-11). Release order: review
   ([0148], his rule) → off-box compaction → server deploy → apps → his final test pass.
 - **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
