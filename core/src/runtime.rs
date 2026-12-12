@@ -58,15 +58,23 @@ impl ServerUrlPolicy<'_> {
             // here, it is not consulted.
             return self.choose(None, env_url.as_deref(), true);
         }
+        self.clear_auto_written_once(app_data);
         let persisted = std::fs::read_to_string(app_data.join(self.url_file)).ok();
-        let chosen = self.choose(persisted.as_deref(), env_url.as_deref(), false);
-        // A fresh install records the default it resolved. An env-supplied value
-        // is never written, so unsetting the env restores the saved value.
-        let nothing_persisted = persisted.as_deref().map(str::trim).unwrap_or("").is_empty();
-        if nothing_persisted && env_url.is_none() {
-            let _ = std::fs::write(app_data.join(self.url_file), &chosen);
+        // Never written here: only Settings saves a URL, so a device left alone follows each
+        // build's default instead of the first one it ran.
+        self.choose(persisted.as_deref(), env_url.as_deref(), false)
+    }
+
+    /// Builds before this one saved the default they resolved, indistinguishable from a URL set
+    /// in Settings, and a saved old default outranked every later build. The file is removed
+    /// once, at the first launch that has this marker missing; afterwards only Settings writes it.
+    fn clear_auto_written_once(&self, app_data: &Path) {
+        let marker = app_data.join(format!("{}.cleared", self.url_file));
+        if marker.exists() {
+            return;
         }
-        chosen
+        let _ = std::fs::remove_file(app_data.join(self.url_file));
+        let _ = std::fs::write(marker, "");
     }
 
     /// Pure half of [`Self::resolve`]: precedence only, no env and no disk.
@@ -370,6 +378,27 @@ mod tests {
     #[test]
     fn falls_back_to_the_build_default_when_nothing_is_set() {
         assert_eq!(policy().choose(None, None, false), BOX_URL);
+    }
+
+    /// The old file goes once; a URL saved in Settings afterwards stays, and resolving never
+    /// writes the default.
+    #[test]
+    fn an_auto_written_url_is_cleared_once_and_never_rewritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("server_url");
+        std::fs::write(&file, "http://old-default:3000").unwrap();
+        assert_eq!(policy().resolve(dir.path(), false), BOX_URL);
+        assert!(
+            !file.exists(),
+            "the old file is cleared and the default not written"
+        );
+
+        std::fs::write(&file, "http://set-in-settings:3000").unwrap();
+        assert_eq!(
+            policy().resolve(dir.path(), false),
+            "http://set-in-settings:3000"
+        );
+        assert!(file.exists(), "a URL set after the clean-up is kept");
     }
 
     /// Blank and whitespace-only values are absent, not empty overrides — an
