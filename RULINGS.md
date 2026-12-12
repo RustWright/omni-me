@@ -218,7 +218,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   server or Android build. The user installs any tool it needs.
 - **72.** Order: Part 2a, then notifications slice 1, then the logbooks, so the
   source-failure alert lands before the writing. Slices 2–4 sit after the logbooks in
-  `tasks.md`; that placement is my reading, not stated.
+  the task order; that placement is my reading, not stated.
 
 ## Job contract (Part 2a; rationale in `docs/src/agents.md`)
 - **73.** Every job declares: name, shape (agent, workflow, plain code), trigger, host, off switch,
@@ -242,7 +242,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   rules (loaded when matching files are touched), procedures in skills, and the test layers stay
   as they are: module tests for development work, the benches for the runtime agent.
 - **80.** Those rules never reach the public repo: synced and project-scoped like memory. Mechanism:
-  `tasks.md` [0083].
+  `git show cc20caa:tasks.md` [0083].
 
 ## Tasks, planning and people ([0074]; rationale in `PUSH_0074_RESEARCH.md` §1–§6)
 - **90.** Tasks are hub and native. Repo and `~/life` tasks arrive read-only through

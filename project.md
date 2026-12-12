@@ -71,7 +71,7 @@ asked for** (his decision, 2026-09-10). The two wider policies considered — pr
 whenever a durable pattern is noticed, and propose only on repeated independent
 evidence — are **deferred, not dropped**, and neither is built. ✅ Of the two, the
 **second is preferred and is role B's intended long-term shape** (2026-09-16); it
-needs a per-role turn budget and a second scheduled question first, both in `tasks.md`. That is why `Trigger`
+needs a per-role turn budget and a second scheduled question first, both in `git show 7ef0e55:tasks.md`. That is why `Trigger`
 is an enum with one variant rather than a comment: an absent policy should be a
 declaration someone can review, not a silence. ⚠️ Nothing in this build volunteers an
 opinion about him, and "the assistant can write" must not be read as saying otherwise.
@@ -123,7 +123,7 @@ and that enforced built-ins are legitimate but must be *published*. What omni-me
 insists on is now a document a second user can read before committing a weekend:
 [`docs/src/invariants.md`](docs/src/invariants.md), published as an mdbook site.
 Build phases A (config foundation), B (inert feature toggles) and C (record types) are
-in `tasks.md`. **All three are built.** What remains of item 2 is trailing rather than
+in `git show 7ef0e55:tasks.md`. **All three are built.** What remains of item 2 is trailing rather than
 structural: a preset picker UI, extra presets, record-type export/import.
 
 **Phase A is built** (2026-09-06). Configuration is now two layers — an event-sourced
@@ -224,9 +224,8 @@ production from the inside.
 
 **Last Updated:** 2026-11-12
 
-> **What's next lives in [`NEXT.md`](NEXT.md)** — the next action and the
-> decisions in force, rewritten at every completion. Open work lives in
-> [`tasks.md`](tasks.md). This file is current state only.
+> **The next action and open work live in the private overlay's trackers**, not in
+> this repo. This file is current state only.
 
 ## Decisions in force
 
@@ -255,7 +254,7 @@ Obsidian-replacement, and the budget feature; Cycle 4 is polish, deploy, the
 open-core split, and v1.
 
 Dogfooding is the test harness — real daily friction is the primary bug-finder,
-and it collects in `tasks.md` § *From daily use* to be triaged into
+and it collects in the private task tracker to be triaged into
 whichever phase is live.
 
 ## Standing at the v1.0.0 cut
@@ -276,8 +275,6 @@ whichever phase is live.
 
 | File | What it holds |
 |---|---|
-| `NEXT.md` | Next action + decisions in force (≤40 lines, rewritten at completion) |
-| `tasks.md` | This cycle's open work only, under a size cap; reset each cycle |
 | `architecture.md` | Technical decisions with rationale |
 | `research.md` | Session 2 research findings |
 | `UI_WORKFLOW.md` | How to develop the UI (`dx serve` + Playwright) |

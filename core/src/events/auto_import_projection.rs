@@ -130,7 +130,8 @@ impl Projection for AutoImportProjection {
     /// writes them, and a row from before grouping keeps its old behaviour by
     /// construction — so a bump would buy nothing and cost every device a full
     /// rebuild of all ten projections, measured at over six minutes of blank UI
-    /// on a Galaxy S9. See `tasks.md` on what to fix before any bump ships.
+    /// on a Galaxy S9. What to fix before any bump ships:
+    /// `git show 7ef0e55:tasks.md` § A projection version bump.
     fn version(&self) -> u32 {
         1
     }

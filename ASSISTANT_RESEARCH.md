@@ -1,8 +1,8 @@
 # Assistant architecture: what exists, and what to adopt
 
 Research for ruling R4-3 (2026-10-11): were we re-inventing the wheel, and is there an option
-significantly better even at a higher token cost? Scope and test set: `tasks.md` § "Round 4
-early feedback". Safety lines are held fixed (journal unwritable, irreversible never grantable,
+significantly better even at a higher token cost? Scope and test set: `git show 7ef0e55:tasks.md`
+§ "Round 4 early feedback". Safety lines are held fixed (journal unwritable, irreversible never grantable,
 approval gate, beliefs ask-only).
 
 ## What we have, in one paragraph

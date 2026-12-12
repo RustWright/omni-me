@@ -1,7 +1,7 @@
 # Interaction map
 
 Every screen, every counter, and the five tasks the app exists for, walked step by step.
-Built 2026-10-07 after his round-1 phone test (`tasks.md` § Stage 2, R1-7), because the
+Built 2026-10-07 after his round-1 phone test (`git show 7ef0e55:tasks.md` § Stage 2, R1-7), because the
 issues he found were all of one kind: a step nobody had walked from the user's side.
 
 **What is here**

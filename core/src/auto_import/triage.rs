@@ -1,6 +1,6 @@
 //! Mail triage: one cheap word on whether an email could record money, ahead of
 //! full extraction. Shadow mode only: the verdict is recorded and nothing is skipped.
-//! Measurements and the shadow-first decision: `tasks.md` § Mail triage seat.
+//! Measurements and the shadow-first decision: `docs/src/auto-import.md`.
 
 use std::sync::Arc;
 

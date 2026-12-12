@@ -1111,7 +1111,7 @@ silent, not that the answer is no.
 - Not stated: whether a scheduled (`Schedule::At`) notification can carry an action type, and
   whether a tap reaches the app when it was killed. Both are [0104]'s to test on his phone.
 - The stack is held below tauri 2.12, so [0104] may run an older plugin than these docs [P,
-  `tasks.md` [0104]]; recheck its API before relying on any of the above.
+  `git show cc20caa:tasks.md` [0104]]; recheck its API before relying on any of the above.
 
 **[0104] results (2026-11-20)**: plugin 2.4.0, the last on tauri ^2.10, on the S9 (Android 10),
 driven over DevTools from branch `spike/0104-notifications`. [T] = tested on the phone, [S] =

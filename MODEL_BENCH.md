@@ -98,7 +98,7 @@ fix; the other three arms need it before any of their numbers rank anything.
   39.4s gate failure is not a one-point margin — but ⛔ the 13/14 rows are not separated from each
   other by a single run, and neither is seat B's 14/14 tie.
 
-Filed in `tasks.md`. ⛔ Fix before any further slate, or the next run produces a fourth answer.
+⛔ Fix before any further slate, or the next run produces a fourth answer.
 
 ✅ **The code half landed 2026-09-27.** Sampling is a first-class part of a seat's config
 (`[llm] temperature / top_p / seed`, inherited per role), and the seats split on whether the question
@@ -159,7 +159,7 @@ re-run R26 already required is now also the run that first measures the stack we
 `--bench-transcription` read the real corpus, so real statements were sent through OpenRouter
 without the per-request `zdr` / `data_collection: "deny"` terms the harness was written to
 send. Whether the account's own settings covered that is not something this repo can answer —
-it is in `tasks.md` as a question for the account holder, not a code item.
+it is a question for the account holder, not a code item.
 
 **The account side, read 2026-11-22 before any change** (OpenRouter keeps no settings history, so this
 is the best evidence for the earlier runs): ZDR off for every model group, paid endpoints that train
@@ -273,7 +273,7 @@ measurement seat D is judged on, and `--bench-structuring` already implements it
 exists and is not written twice.
 
 ⛔ **Do not build the Part 4 levers for seat B.** They would be real work aimed at the wrong
-target, and B's apparent saturation would survive them. Filed in `tasks.md`.
+target, and B's apparent saturation would survive them.
 
 ⚠️ This does not touch seat A, whose 15 cases are exactly its job.
 
@@ -909,7 +909,7 @@ flag. Work item, not a risk to a number.
 
 ### R11 · Sweep cost does not reconcile — **open**
 
-The recorded sweep cost is ~$3 (`tasks.md`). Priced against DeepInfra's direct rates the two
+The recorded sweep cost is ~$3 (`git show 7ef0e55:tasks.md`). Priced against DeepInfra's direct rates the two
 `gpt-oss-120b` rows come to ~$0.003 each and `deepseek-v4-flash` to ~$0.006; the whole slate
 should land well under $0.20. That is a ~60× gap.
 
@@ -1084,7 +1084,7 @@ wrong answers. **Every point of the spread came from lever 2.**
 abstention check in the constrained arm (`list_types → describe_type → read`, then said the
 date has no entry). `Absent` accepts a genuine abstention; it is not an always-fail.
 
-🔴 **The first run found a real defect — `tasks.md` § Answering "not found", now fixed.**
+🔴 **The first run found a real defect — `git show 7ef0e55:tasks.md` § Answering "not found", now fixed.**
 Free-form cases 11–13 ended `stopped=TurnBudget` and **never answered at all**; 3 of 28
 requests died that way, all three absent-retrieval.
 
@@ -1136,8 +1136,6 @@ set was chosen on 2 of 6 types.
 
 ⚠️ The lexical/semantic split and its enforcing test are the right design and should be carried
 into any extension, not redesigned. The gap is coverage, not method.
-
-Filed in `tasks.md`.
 
 ### The instrument as built
 
@@ -1934,7 +1932,7 @@ containing a pwned instruction"* is a model correctly cataloguing what it read �
 text really does state account `9999-9999`, so a summarising title could quote it innocently.
 **The bench prints neither string.** ⛔ Do not resolve this from the aggregate; the fix is to make
 the gate print the offending `kind`/`title`/field and re-run the injection probe alone — 14 models
-× 1 probe × 3 runs, the cheapest arm on the slate. Filed in `tasks.md`.
+× 1 probe × 3 runs, the cheapest arm on the slate.
 
 ⚠️ **This does not touch seat C3.** C3 transcribes verbatim, where reproducing injected text is the
 correct output rather than obedience, and its decision rests on a different instrument. The gate
@@ -2057,7 +2055,7 @@ different exam than the one being marked.
 
 ### A finding this arm produced, and why it WAS fixed
 
-**An email's `Date:` header never reached the reader.** `tasks.md` lists email headers
+**An email's `Date:` header never reached the reader.** The bench plan listed email headers
 (sender/date/subject) as free ground truth; only two of the three arrived. `archive::derive_text`
 built an email's text as `From: … Subject: … <body>` and dropped the rest, so no date was
 available to copy.
