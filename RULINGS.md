@@ -149,6 +149,9 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **49.** The phone-width layout sweep, including the gutter check, is a CI gate.
 - **50.** The ledger-classification rulings (F2) live in paisa's `CONVENTIONS.md` and
   live's "Ledger conventions" note, not here.
+- **140.** Sync stays last-write-wins with no merge, and "last" is the edit's own time (the
+  authoring device's clock, in UTC), compared per field, on every node: never the order a node
+  received it. A device clock far off is to be caught on screen later, not corrected in code.
 
 ## Notifications (`DESIGN_PREREAD.md` Part 1)
 - **51.** Three tiers by what happens if the user never sees an item: critical interrupts, review rolls
