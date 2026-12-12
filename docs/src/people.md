@@ -173,3 +173,11 @@ Those lines are muted, because they are someone's words, not facts he confirmed.
 A mention's id is the source, a stable hash of the line, and the name. Re-reading a line adds
 nothing, and two people of one name in one entry stay two mentions. The hash is FNV-1a, pinned by
 a test, because a hash that changed between builds would orphan every stored answer.
+
+## Names for a privacy guard
+
+`GET /people/names` lists every spelling People holds: each record's name and each mention's
+name as written, provisional, merged and unanswered ones included. It exists so a deployment
+that publishes text (a public repository, say) can block those names before they leak, and it
+over-blocks on purpose: a name the views hide is still someone's name. It sits behind the bearer
+token with every other route.

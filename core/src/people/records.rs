@@ -221,6 +221,20 @@ pub async fn everyone(db: &Database) -> Result<Vec<Person>, String> {
     Ok(list)
 }
 
+/// Every spelling People holds, for a privacy guard that must over-block: each record's name and
+/// each mention's name as written, merged, provisional and unanswered ones included.
+pub async fn every_name(db: &Database) -> Result<Vec<String>, String> {
+    let mut resp = db
+        .query("SELECT VALUE name FROM people; SELECT VALUE name FROM people_mentions;")
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut names: Vec<String> = resp.take(0).map_err(|e| e.to_string())?;
+    names.extend(resp.take::<Vec<String>>(1).map_err(|e| e.to_string())?);
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
 /// One person, by any id that resolves to them.
 pub async fn person(db: &Database, id: &str) -> Result<Option<Person>, String> {
     let at = resolve(db, id).await?;
@@ -346,6 +360,20 @@ mod tests {
         assert!(
             !everyone(&db).await.unwrap()[0].provisional,
             "a second mention settles them"
+        );
+    }
+
+    #[tokio::test]
+    async fn every_name_keeps_what_the_views_leave_out() {
+        let (db, w) = harness().await;
+        add(&w, "sarah-o", "Sarah Okafor", false).await;
+        // Provisional with no linked mention: off every list, still a name to guard.
+        add(&w, "marcus", "Marcus", true).await;
+        mention(&w, "2026-11-19", "Talked to Shara.", "Shara").await;
+        mention(&w, "2026-11-20", "Shara again.", "Shara").await;
+        assert_eq!(
+            every_name(&db).await.unwrap(),
+            ["Marcus", "Sarah Okafor", "Shara"]
         );
     }
 
