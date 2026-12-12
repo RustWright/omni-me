@@ -4,8 +4,8 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0145] (ruling 139: every model call ZDR or refused)
-[0147] passed and [0149]'s fix is in (`docs/src/queries.md`). The S9 is reset on 1.2.22-dev, synced
+## ▶ NEXT ACTION — ask him what follows [0145]; none was chosen
+[0145], [0147] and [0149]'s fix are done (`tasks.md`). The S9 is reset on 1.2.22-dev, synced
 to a laptop hub (dev copy, now stopped); point it at dev's box :3001 when dev runs again.
 ⛔ Dev's server on the box stays stopped (12-08 outage): dev runs on laptop hubs under local Docker.
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new
@@ -25,8 +25,8 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
   the options (automatic on upgrade vs a guided manual step), not before.
 - **[0128] live memory:** runs in the release's downtime (his call 12-11). Release order: review
   ([0148], his rule) → off-box compaction → server deploy → apps → his final test pass.
-- **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
-  check, 107), and the contacts seed import (105).
+- **[0134] at the live release:** `zero_retention = true` on EVERY live seat he has checked, or [0145]
+  refuses it (dev attests only interactive), and the contacts seed import (105).
 - **[0127] Google Cloud setup, walked through live**: project, API and service account done 12-11
   (overlay `SETUP.md` § Google Calendar). His key and sharing wait for [0145], [0141] and the
   connector's service-account sign-in passing a dev test.

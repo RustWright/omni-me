@@ -57,7 +57,9 @@ builds follow them.
   Built (`bc14269`, CI green): both builders refuse an unattested seat; agent env redirect
   attests via `OMNI_AGENT_LLM_ZERO_RETENTION`. Dev's credentials attest only `[llm.interactive]`,
   so 6 of 7 seats would be refused: live's file must be checked and attested before release.
-  Left: the dev check (agent `dev-bc14269`, pull needs his go). [M]
+  ✅ Dev check 12-12 (`dev-bc14269`, dev's creds): interactive answered, batch refused at start
+  with the reason, the scheduled `morning_plan` ritual ran on interactive. Server-built seats
+  (C1-C3, D, C0) are covered by unit tests only. Left: live's attestation at release. [M]
 - [0128] **Live OOM-loops on restart:** SurrealKV's startup compaction needs ~2.1 GB against a
   1500m cap. It happened on live 12-02 to 12-05 (13,073 restarts, then recovered alone); evidence
   and his decision (option B) in overlay `DECISION_LOG_2026-12-06.md`. His call 12-11: run it in
