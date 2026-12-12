@@ -123,12 +123,14 @@ Undo, then answering "new person" again, reuses the same person, so nothing is l
 
 ## The assistant
 
-Other people's data reaches a model only on a seat whose provider retains nothing (ruling 107).
-That is an attestation in the credentials file, `zero_retention = true`, set once he has checked
-the provider. It is off by default. A role that names its own endpoint or provider drops it
-unless it states it again, and an environment redirect of the endpoint always drops it. That is
-how "a seat moved off DeepInfra loses it until its provider is checked" holds in code. The
-alternative, inferring it from the endpoint's hostname, would trust a URL in place of his check.
+Other people's data reaches a model only on a seat whose provider retains nothing (ruling 107),
+and since ruling 139 so does everything else: an unattested seat is refused outright. That is an
+attestation in the credentials file, `zero_retention = true`, set once he has checked the
+provider. It is off by default. A role that names its own endpoint or provider drops it unless
+it states it again, and an environment redirect of the endpoint drops it unless
+`OMNI_AGENT_LLM_ZERO_RETENTION=true` restates it. That is how "a seat moved off DeepInfra loses
+it until its provider is checked" holds in code. The alternative, inferring it from the
+endpoint's hostname, would trust a URL in place of his check.
 
 On such a seat the assistant gets one more verb, `person`. It looks someone up by name, nickname,
 address or a fact's words, or by id, and returns their confirmed facts and where they came up

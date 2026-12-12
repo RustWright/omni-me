@@ -89,6 +89,10 @@ export OMNI_AGENT_DATA="${OMNI_AGENT_DATA:-${TMPDIR:-/tmp}/omni-agent-bench-dire
 export OMNI_AGENT_LLM_BASE_URL="$base_url"
 export OMNI_AGENT_LLM_MODEL="$model"
 export OMNI_AGENT_LLM_API_KEY="$DEEPINFRA_KEY"
+# DeepInfra retains nothing (live's seats use it); any other URL stays unattested, ruling 139.
+if [ "$base_url" = "https://api.deepinfra.com/v1/openai" ]; then
+  export OMNI_AGENT_LLM_ZERO_RETENTION=true
+fi
 
 # ⚠️ NO `extra_body`. `provider.only` / `zdr` / `data_collection` /
 # `require_parameters` are OpenRouter's request vocabulary and mean nothing here.

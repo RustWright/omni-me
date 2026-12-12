@@ -84,6 +84,9 @@ const LLM_MIN_INTERVAL_ENV: &str = "OMNI_AGENT_LLM_MIN_INTERVAL_MS";
 const LLM_BASE_URL_ENV: &str = "OMNI_AGENT_LLM_BASE_URL";
 const LLM_MODEL_ENV: &str = "OMNI_AGENT_LLM_MODEL";
 const LLM_API_KEY_ENV: &str = "OMNI_AGENT_LLM_API_KEY";
+/// `true` attests that the endpoint the variables above name retains nothing. Without it the
+/// redirected seat is refused, like any unattested seat.
+const LLM_ZERO_RETENTION_ENV: &str = "OMNI_AGENT_LLM_ZERO_RETENTION";
 
 /// Override the assistant's turn budget for one run.
 ///
@@ -764,8 +767,9 @@ fn load_credentials() -> Result<omni_me_core::credentials::Credentials, String> 
         llm.reader = None;
         llm.transcriber = None;
         llm.structurer = None;
-        // Nobody checked the redirected endpoint's retention (ruling 107).
-        llm.zero_retention = false;
+        // The redirect is unattested unless the caller attests it too: the file's attestation
+        // covered the endpoint he checked, not this one (ruling 139 (RULINGS.md)).
+        llm.zero_retention = std::env::var(LLM_ZERO_RETENTION_ENV).is_ok_and(|v| v == "true");
         // The model, never the key or the URL — a base URL can carry a key.
         tracing::info!(model = ?llm.model, "LLM endpoint overridden by environment");
     }

@@ -176,6 +176,10 @@ export OMNI_AGENT_LLM_API_KEY="$OPENROUTER_KEY"
 bench_temperature="${OMNI_BENCH_TEMPERATURE:-0}"
 default_extra_body="{\"provider\":{\"only\":[\"$pin\"],\"allow_fallbacks\":false,\"zdr\":true,\"data_collection\":\"deny\",\"require_parameters\":true},\"temperature\":$bench_temperature}"
 export OMNI_AGENT_LLM_EXTRA_BODY="${OMNI_AGENT_LLM_EXTRA_BODY:-$default_extra_body}"
+# Attested only while every request asks OpenRouter for zero-retention routing, ruling 139.
+case "$OMNI_AGENT_LLM_EXTRA_BODY" in
+  *'"zdr":true'*) export OMNI_AGENT_LLM_ZERO_RETENTION=true ;;
+esac
 # Spacing only stops us *causing* a 429. The one seen live came from the pinned
 # upstream's shared pool being overloaded by other traffic, which no interval can
 # prevent — that is what the client's bounded retry is for.

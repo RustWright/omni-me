@@ -619,10 +619,13 @@ in the `[llm]` section to say so. Left unset, a closed model is **refused**, bec
 open-weights provider that also proxies one applies the model owner's policy to it rather than
 its own, and the two sit one line apart in the same catalogue.
 
-Other people's records are stricter still. The assistant reads them only on a seat whose provider
-you have checked retains nothing: set `zero_retention = true` on that seat. Left unset, the
-assistant has no way to look anyone up, and a role pointed at a different endpoint loses the
-setting until you state it again (`people.md` § The assistant).
+Every seat must also be attested: set `zero_retention = true` on a seat once you have checked its
+provider retains nothing (ruling 139). Left unset, the seat is **refused**, on every path: chat,
+scheduled runs, the document seats, the structurer and mail triage. Nothing is inferred from the
+URL, a local server included. A role pointed at a different endpoint loses the setting until you
+state it again, and an agent redirected by `OMNI_AGENT_LLM_BASE_URL` is attested only with
+`OMNI_AGENT_LLM_ZERO_RETENTION=true`. Other people's records ride on the same attestation
+(`people.md` § The assistant).
 
 ## One model per job, chosen by measurement
 

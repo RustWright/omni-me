@@ -168,7 +168,8 @@ mod tests {
     }
 
     const BASE: &str = "[llm]\nprovider = \"openai_compatible\"\n\
-        base_url = \"https://example.test/v1\"\nmodel = \"expensive\"\napi_key = \"k\"\n";
+        base_url = \"https://example.test/v1\"\nmodel = \"expensive\"\napi_key = \"k\"\n\
+        zero_retention = true\n";
 
     #[test]
     fn no_table_means_no_seat_rather_than_the_base_model() {

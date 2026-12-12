@@ -58,6 +58,12 @@ const OPEN_WEIGHT_VENDORS: &[(&str, &[&str])] = &[
 /// with `google/gemma-*` and `gemini-*`. Alias-keyed like the list above.
 const MIXED_VENDORS: &[(&[&str], &str)] = &[(&["openai"], "gpt-oss"), (&["google"], "gemma")];
 
+/// Why a seat without the attestation is refused: every model call goes to a provider checked
+/// to retain nothing, ruling 139 (RULINGS.md). Nothing is inferred from the URL, a local one
+/// included; the attestation is the only gate.
+const NOT_ATTESTED: &str = "this seat is not attested `zero_retention = true`; set it once \
+                            you have checked that its provider retains nothing";
+
 /// Why a model id is refused, or `None` if it may be used.
 ///
 /// The provider also proxies closed models its privacy policy carves out, so one wrong id
@@ -215,6 +221,10 @@ pub fn build_llm_client(
         tracing::warn!("[llm] base_url or model is empty");
         return Arc::new(NullLlmClient::unconfigured());
     }
+    if !cfg.zero_retention {
+        tracing::error!(?role, model = %model, "refusing a seat not attested zero_retention");
+        return Arc::new(NullLlmClient::refused(model, NOT_ATTESTED));
+    }
     match refusal_reason(model) {
         Some(detail) if !cfg.allow_closed_weights => {
             tracing::error!(model = %model, detail = %detail, "refusing configured model");
@@ -367,6 +377,10 @@ fn vision_endpoint(creds: &Credentials, role: LlmRole, consumer: &str) -> Option
         tracing::warn!(consumer, "{table} base_url or model is empty");
         return None;
     }
+    if !cfg.zero_retention {
+        tracing::error!(consumer, model = %model, "{table}: {NOT_ATTESTED}");
+        return None;
+    }
     // Documents are the most identifying payload this system sends: a statement
     // carries a name, an address and an account number.
     match refusal_reason(model) {
@@ -411,6 +425,7 @@ mod tests {
             api_key: Some("k".into()),
             vision: false,
             allow_closed_weights: false,
+            zero_retention: true,
             ..Default::default()
         }
     }
@@ -595,6 +610,49 @@ mod tests {
             LlmRole::Interactive,
         );
         assert_eq!(client.model_name(), "anthropic/claude-opus-4-8");
+    }
+
+    /// Ruling 139 (RULINGS.md): no seat reaches a model without the attestation, on any path.
+    #[test]
+    fn an_unattested_seat_is_refused_on_every_builder() {
+        let mut cfg = vision("llava", true);
+        cfg.zero_retention = false;
+        let creds = creds_with(Some(cfg));
+        for role in [LlmRole::Interactive, LlmRole::Batch, LlmRole::Structurer] {
+            assert_eq!(
+                build_llm_client(&creds, ClientOptions::default(), role).model_name(),
+                "none",
+                "{role:?}"
+            );
+        }
+        assert_eq!(
+            build_extractor(&creds, ClientOptions::default()).name(),
+            "null"
+        );
+        assert!(build_reader(&creds, ClientOptions::default()).is_none());
+        assert!(build_transcriber(&creds, ClientOptions::default()).is_none());
+    }
+
+    /// The attestation covers the endpoint he checked: a role sent elsewhere is refused until
+    /// it attests too, and the other roles keep working.
+    #[test]
+    fn a_role_moved_to_another_endpoint_is_refused_until_it_attests() {
+        let mut cfg = openai(Some("https://checked.test/v1"), Some("base-model"));
+        cfg.batch = Some(LlmRoleOverride {
+            base_url: Some("https://elsewhere.test/v1".into()),
+            ..Default::default()
+        });
+        let creds = creds_with(Some(cfg.clone()));
+        let model = |creds: &Credentials, role| {
+            build_llm_client(creds, ClientOptions::default(), role)
+                .model_name()
+                .to_string()
+        };
+        assert_eq!(model(&creds, LlmRole::Batch), "none");
+        assert_eq!(model(&creds, LlmRole::Interactive), "base-model");
+
+        cfg.batch.as_mut().unwrap().zero_retention = Some(true);
+        assert_eq!(model(&creds_with(Some(cfg)), LlmRole::Batch), "base-model");
     }
 
     /// The defect this guards. Every call site read `[llm]` straight through, so

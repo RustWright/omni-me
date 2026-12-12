@@ -173,8 +173,9 @@ pub struct LlmProviderConfig {
     /// (`docs/src/assistant.md`).
     #[serde(default)]
     pub allow_closed_weights: bool,
-    /// He checked this endpoint's provider retains nothing, so other people's data may reach it
-    /// (ruling 107). Off by default; a role naming its own endpoint drops it unless it says so too.
+    /// He checked this endpoint's provider retains nothing. Without it the seat is refused on every
+    /// path, ruling 139 (RULINGS.md). Off by default; a role naming its own endpoint drops it
+    /// unless it says so too.
     #[serde(default)]
     pub zero_retention: bool,
 

@@ -873,6 +873,7 @@ mod tests {
             api_key: Some("k".into()),
             vision,
             allow_closed_weights: false,
+            zero_retention: true,
             ..Default::default()
         }
     }
