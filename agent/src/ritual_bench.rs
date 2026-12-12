@@ -1,4 +1,4 @@
-//! `--bench-rituals`: which seat should answer a ritual's opening turn ([0124]).
+//! `--bench-rituals`: which seat should answer a ritual's opening turn.
 //!
 //! Runs the evening shutdown, weekly plan and monthly review prompts through the path the
 //! responder takes (Planning brief fixed, the same retrievers) on three arms: the interactive

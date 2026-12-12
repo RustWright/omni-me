@@ -6,7 +6,7 @@ fails CI when a cited number is missing here. A number is never reused: a revise
 keeps its number, and retiring one means changing the code that cites it.
 
 The reasoning behind 1–80 is in `git show 7ef0e55:tasks.md` (search the topic), in
-`docs/src/`, or at the edit site. 81–89 were recorded only in code comments until [0073]; the
+`docs/src/`, or at the edit site. 81–89 were recorded only in code comments until 2026-11-18; the
 edit site carries their reasoning. These are settled. Do not re-open one without a new reason.
 
 ## Product shape
@@ -31,7 +31,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **138.** A belief may name other people, and nothing in code refuses one that does: some
   conclusions about him only make sense alongside someone else, and which models may read
   beliefs is settled by which seats he trusts, not by the text. A misfiled belief is caught at
-  the ask-only approval (4). A known-name guard on `belief.record` was the alternative ([0138]).
+  the ask-only approval (4). A known-name guard on `belief.record` was the alternative.
 - **5.** The archive is a filing cabinet, not an inbox: no badge. Emails render in the archive.
   It is not a mail client. The mailbox is never written to (`EXAMINE`). Gmail write-back is
   the stated destination once trust is built: deferred, not rejected.
@@ -132,7 +132,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **89.** A batch may be committed from the list without opening it only when the sender
   authenticated, the line items summed to a stated total, and nothing raised a warning.
 - **132.** A two-currency entry that does not balance is priced to balance on save, as hledger
-  infers a conversion, and the form shows the rate before saving ([0120]). The non-base currency
+  infers a conversion, and the form shows the rate before saving. The non-base currency
   is priced in the base; with no base among them, the received side in the given side.
 
 ## Data and operations
@@ -244,7 +244,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **80.** Those rules never reach the public repo: synced and project-scoped like memory. Mechanism:
   `git show cc20caa:tasks.md` [0083].
 
-## Tasks, planning and people ([0074]; rationale in `PUSH_0074_RESEARCH.md` §1–§6)
+## Tasks, planning and people (rationale in `TASKS_PLANNING_PEOPLE_RESEARCH.md` §1–§6)
 - **90.** Tasks are hub and native. Repo and `~/life` tasks arrive read-only through
   `.omni/tasks.toml` (`~/life`'s `USER` items are handed over, 121); omni-me owns tasks and
   projects made in-app or by the assistant. Session 2's task design (`research.md`) is an input,
@@ -306,7 +306,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **106.** Live, a mention whose source date is older than the one-day question window gets a
   pointer only (mine, uncontested).
 - **107.** Other people's data goes to ZDR seats only. Benches use synthetic people data to start,
-  reconsidered if quality disappoints. The OpenRouter privacy setting ([0010]) is confirmed before
+  reconsidered if quality disappoints. The OpenRouter privacy setting is confirmed before
   OpenRouter's next use, for anything. Done, and live's role D (an open-weights model on DeepInfra,
   called directly) confirmed zero-retention by the user from DeepInfra's data-privacy page. That
   policy covers every model DeepInfra serves, and live's interactive seat is direct to DeepInfra
@@ -318,12 +318,12 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   design session comes before any build, and the Cycle 5 test gaps on the summary and tiers come
   before the scheduled-prompt work.
 - **110.** The read-only view beside chat (100) is one scroll: what is left of today, then the rest
-  of the week as planned-against-free rows, then the month's goals (candidate C, `design/0102/`).
-  Provisional until he has used it.
+  of the week as planned-against-free rows, then the month's goals (candidate C,
+  `design/planning-people/`). Provisional until he has used it.
 - **111.** An all-day calendar event is a label: it never takes free time and never enters the
   timeline. One that looks like it takes the day is asked about once, and the answer holds for
   that event or series. "Show me as" is not trusted, since hand-entered birthdays are ordinary
-  events. Reviewed after the calendar data prep ([0112]).
+  events. Reviewed after the calendar data prep.
 - **112.** Planning is a specialist, as the ledger is (15): routing picks a planning brief, code
   tools compute free time and fit, and a validator refuses a plan with a block on an event, outside
   the window or overlapping another, back to the model on the same turn. The morning ritual is a
@@ -343,13 +343,13 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **116.** Overlapping calendar events count once toward busy time; exact duplicates (same title
   and time) merge silently. A real clash is one line on the plan card asking which he is going
   to; travel (115) assumes the earlier until he answers, and an answer holds for that day only.
-  Reviewed after the calendar data prep ([0112]), as 111 is.
-- **117.** The morning plan card is section 1 of `design/0102/`: calendar events inline and greyed
-  so the fit can be checked, the fit line the one coloured line and never blocking Accept, "Skip
+  Reviewed after the calendar data prep, as 111 is.
+- **117.** The morning plan card is section 1 of `design/planning-people/`: calendar events inline
+  and greyed so the fit can be checked, the fit line the one coloured line and never blocking Accept, "Skip
   today" free of any follow-up, and a re-plan collapsing the old card to one line, its approval
   refused. No "From:" row; a line appears only when an input could not be read.
-- **118.** People questions are section 2 of `design/0102/`, provisional until tested: one tap
-  answers with Undo and no confirm, email sources labelled amber (103), a new person provisional
+- **118.** People questions are section 2 of `design/planning-people/`, provisional until tested:
+  one tap answers with Undo and no confirm, email sources labelled amber (103), a new person provisional
   until a second mention or his confirmation, and misspellings handled in "Someone I know…": a
   search of everyone in the row, prefilled with the name, then one typo question (a hidden alias,
   or a shown "also" name).
@@ -357,9 +357,9 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   answering with a link, and a People tab with search. The tab is kept despite screens retiring
   for chat, because it must work when the assistant is down or slow: search and the person view
   read local records with no model call.
-- **120.** The person view is section 3 of `design/0102/`: read-only with Undo and "Wrong?" on its
-  links, a source chip on every fact, and roles, keep-in-touch cadence and project or goal links
-  left to the people data prep ([0108]). The People tab searches locally by text and spelling
+- **120.** The person view is section 3 of `design/planning-people/`: read-only with Undo and
+  "Wrong?" on its links, a source chip on every fact, and roles, keep-in-touch cadence and project or goal links
+  left to the people data prep. The People tab searches locally by text and spelling
   closeness, one matcher shared with "Someone I know…" (118), never semantically: questions in
   plain language go to the assistant.
 - **121.** A `USER` item in a `~/life` index is proposed once as a native task, keyed by its hub

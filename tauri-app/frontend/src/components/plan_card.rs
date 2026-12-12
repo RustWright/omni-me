@@ -284,7 +284,7 @@ fn SlotRow(
     }
 }
 
-/// The running block's line and its buttons (ruling 93, `design/0102/` C).
+/// The running block's line and its buttons (ruling 93, `design/planning-people/` C).
 #[component]
 fn TimerControls(timer: SlotTimer, on_timer: EventHandler<(i64, &'static str)>) -> Element {
     let at = timer.block_start;

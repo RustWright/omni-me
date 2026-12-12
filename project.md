@@ -6,16 +6,16 @@ event-sourced store, with an LLM deriving structure from raw notes. Tauri v2
 Open-core: the bank-free engine is public, a private overlay carries real
 sources and credentials.
 
-**Cycle 6 planned (2026-11-19):** [0074]'s planning session answered the pre-read's questions as
+**Cycle 6 planned (2026-11-19):** the planning session answered the pre-read's questions as
 `RULINGS.md` 90–109 (read-only calendar, offline data prep per domain, chat cards, order tasks →
-planning → people) and reset `tasks.md`. The Cycle 5 test gaps were scheduled there as [0105] and
-[0111]. [0053] (privacy eye) builds first, by his choice.
+planning → people) and reset `tasks.md`. The Cycle 5 test gaps were scheduled there. The privacy
+eye builds first, by his choice.
 
 **Status (2026-11-18):** **v1.2.6 is live** (server and apps released 11-18; the agent stays on its
 1.2.4 image). 1.2.5 (11-17) and 1.2.6 carry the Cycle 5 review's fixes; the review is triaged in
-full. **Cycle 5 closed 2026-11-18** with [0073]: the comment convention is ruled (`CLAUDE.md`), the
-rulings moved to `RULINGS.md`, and sweep tier 1 landed. Cycle 6 opens with [0074]'s planning;
-[0101], sweep tier 2, runs alongside. v1.2.4 went live 2026-11-16.
+full. **Cycle 5 closed 2026-11-18**: the comment convention is ruled (`CLAUDE.md`), the
+rulings moved to `RULINGS.md`, and sweep tier 1 landed. Cycle 6 opens with its planning;
+sweep tier 2 runs alongside. v1.2.4 went live 2026-11-16.
 **v1.2.3 went live 2026-11-11.** The go-live sequence
 finished 2026-11-11: server 1.2.3 on the box, the agent running there, both devices on
 1.2.3, the Finances tab on, the historical ledger (11,048 transactions) and the document

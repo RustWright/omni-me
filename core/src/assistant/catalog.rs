@@ -823,7 +823,7 @@ mod tests {
         // own the free-time arithmetic, so the model never sums minutes itself (ruling 112).
         "planning",
         // Other people's data reaches a model only on a ZDR seat (ruling 107), through the
-        // person lookup verb [0134] will add, never through generic search.
+        // person lookup verb still to be added, never through generic search.
         "people",
     ];
 

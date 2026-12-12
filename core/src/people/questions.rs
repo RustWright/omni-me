@@ -1,5 +1,5 @@
-//! The evening people questions (rulings 104, 118; `design/0102/` § 2): a picker for a mention
-//! with candidates, one group card per source for names with none. Built by code from local
+//! The evening people questions (rulings 104, 118; `design/planning-people/` § 2): a picker
+//! for a mention with candidates, one group card per source for names with none. Built by code from local
 //! records, so they are asked with the assistant down. Rationale: `docs/src/people.md`
 //! § Evening questions.
 

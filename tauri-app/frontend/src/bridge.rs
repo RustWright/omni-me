@@ -5232,7 +5232,7 @@ pub async fn invoke_person_undo(undo: crate::types::PersonUndo) -> Result<(), St
     }
 }
 
-/// The design's own people (`design/0102/` § 3), so the render can be held against it.
+/// The design's own people (`design/planning-people/` § 3), so the render can be held against it.
 #[cfg(feature = "mock")]
 mod mock_people {
     use crate::types::{
@@ -5511,7 +5511,7 @@ pub async fn invoke_people_closest(
     }
 }
 
-/// The design's own three questions (`design/0102/` § 2).
+/// The design's own three questions (`design/planning-people/` § 2).
 #[cfg(feature = "mock")]
 mod mock_questions {
     use crate::types::{

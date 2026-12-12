@@ -157,7 +157,7 @@ pub async fn sweep(
 
 /// Attempts per type when SurrealKV reports a retryable write conflict. Without
 /// a retry one conflict skipped the type's deletes and prunes until the next
-/// sweep, and failed the vector tests intermittently ([0094]).
+/// sweep, and failed the vector tests intermittently.
 const CONFLICT_ATTEMPTS: usize = 3;
 
 impl SweepReport {

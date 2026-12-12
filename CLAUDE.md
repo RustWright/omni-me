@@ -30,7 +30,7 @@ Four destinations, and the bucket decides:
 Be aggressive on chronicle and in-function narration, conservative on anything that reads as a
 warning.
 
-**Length and voice** (ruled in [0073], 2026-11-18). Routing alone left density at 22%: the
+**Length and voice** (ruled 2026-11-18). Routing alone left density at 22%: the
 excess was prose, not facts.
 
 - **One line per fact.** Explanation and rationale take at most three lines; past that they go

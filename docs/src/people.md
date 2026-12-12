@@ -2,7 +2,7 @@
 
 People is the reference for everyone you have interacted with and recorded something about
 (ruling 101). It is not a CRM: wide in storage, focused in presentation. This page is the data
-model the build follows ([0129]); the cards and views are `design/0102/` §§ 2–3.
+model the build follows; the cards and views are `design/planning-people/` §§ 2–3.
 
 ## Two tiers
 
@@ -90,8 +90,8 @@ subject, which is what the person view shows as "Last".
 
 ## Evening questions
 
-A mention with no answer is asked about in the evening (ruling 104; cards in `design/0102/` § 2).
-`people::questions` builds the cards from local records with no model, so they are asked with the
+A mention with no answer is asked about in the evening (ruling 104; cards in
+`design/planning-people/` § 2). `people::questions` builds the cards from local records with no model, so they are asked with the
 assistant down, for the same reason the People tab works without it (ruling 119). They sit behind
 a row at the top of the Assistant tab, and the 19:00 summary counts them on one line that opens
 that tab (ruling 98). The alternative was hanging the cards off the evening shutdown's thread, but

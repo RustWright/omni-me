@@ -1,5 +1,5 @@
-//! The People tab and the person view (rulings 119, 120, 129; `design/0102/` § 3). Local reads
-//! only, no model. Read-only except Undo and "Wrong?", because a wrong link has to be fixable
+//! The People tab and the person view (rulings 119, 120, 129; `design/planning-people/` § 3).
+//! Local reads only, no model. Read-only except Undo and "Wrong?", because a wrong link has to be fixable
 //! where it is seen.
 
 use std::collections::HashMap;
