@@ -105,7 +105,10 @@ builds follow them.
 - [0141] **People names can leak into public text, and nothing reliable stops it.** Twice on
   11-28/29 a contact's name reached public `tasks.md`; the privacy guard's denylist covers no
   contacts, and he ruled both a hand-kept list and hand review unreliable at seed-import scale.
-  Blocks the contacts seed import ([0115], [0134]). Candidates in overlay `DECISION_LOG_2026-11-28.md`. [M]
+  Blocks the contacts seed import ([0115], [0134]). Candidates in overlay `DECISION_LOG_2026-11-28.md`.
+  His call 12-12: (a) plus sessions run from the overlay. (a) built (overlay `dc58bcc`): the guard
+  reads the contacts export, refuses a contact's name, passes ordinary words. Left: install on
+  the other device; People known only from mentions; the move (overlay `SESSION_HOME_MOVE.md`). [M]
 
 - [0083] **Path-scoped rules kept out of the public repo** (they never load via a symlink). A,
   my pick: `~/.claude/rules/omni-me/`, if a test shows user rules load from subfolders. B:
