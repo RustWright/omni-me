@@ -151,7 +151,8 @@ builds follow them.
   live with the next server deploy, which waits for his [0128] slot. [S]
 - [0147] **Devices keep what the race already lost, both ways.** Built (`client/reconcile.rs`).
   On the S9 (1.2.17-dev, 12-11) it stepped over events on a pre-fix hub, then reconciled on the
-  fixed one: fetched 395, pushed 391. Left: its audit must show all 5,250 probe events. [S]
+  fixed one: fetched 395, pushed 391. ✅ Audit 12-11 (1.2.22): probe-w0 2,625 + probe-w1 2,625
+  = 5,250, total 19,408. Ships with the server and apps; [0149] must land first (it owes a rebuild). [S]
 
 - [0140] **An answer's in-text name link is unseen on real data** ([0133]): mock and tests only,
   since real answers wrote a first name, not a full name or confirmed alias. Watch the first real one
