@@ -10,9 +10,9 @@ use super::projection::Projection;
 use super::store::{Event, EventError};
 use super::tasks_projection::{TimerState, TimerStep};
 use super::types::{
-    BlockTimerPayload, CalendarAnsweredPayload, CalendarChangedPayload, CalendarReadPayload,
-    DayPlanAcceptedPayload, HubTrialWeekPayload, MonthGoalsSetPayload, PlaceSetPayload,
-    TravelTimeSetPayload,
+    BlockReasonsGivenPayload, BlockTimerPayload, CalendarAnsweredPayload, CalendarChangedPayload,
+    CalendarReadPayload, DayPlanAcceptedPayload, HubTrialWeekPayload, MonthGoalsSetPayload,
+    PlaceSetPayload, TravelTimeSetPayload,
 };
 
 /// Projection over the calendar as read in, his answers about it, his places and his accepted
@@ -33,8 +33,8 @@ impl Projection for PlanningProjection {
     }
 
     /// 2 added `day_plans`, 3 `block_timers`, 4 `month_goals`, 5 the timer on `block_timers`.
-    /// `calendar_reads` and `hub_trial_weeks` took no bump: no event predates them, and a bump
-    /// rebuilds every device.
+    /// `calendar_reads`, `hub_trial_weeks` and `block_reasons` took no bump: no event predates
+    /// them, and a bump rebuilds every device.
     fn version(&self) -> u32 {
         5
     }
@@ -107,7 +107,14 @@ impl Projection for PlanningProjection {
              DEFINE TABLE IF NOT EXISTS hub_trial_weeks SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS week ON hub_trial_weeks TYPE string;
              DEFINE FIELD IF NOT EXISTS listed ON hub_trial_weeks TYPE array<string>;
-             DEFINE FIELD IF NOT EXISTS acted ON hub_trial_weeks TYPE array<string>;",
+             DEFINE FIELD IF NOT EXISTS acted ON hub_trial_weeks TYPE array<string>;
+
+             -- One row per block answered, keyed date/HH:MM; a later answer replaces it.
+             DEFINE TABLE IF NOT EXISTS block_reasons SCHEMAFULL;
+             DEFINE FIELD IF NOT EXISTS date ON block_reasons TYPE string;
+             DEFINE FIELD IF NOT EXISTS start ON block_reasons TYPE string;
+             DEFINE FIELD IF NOT EXISTS reason ON block_reasons TYPE string;
+             DEFINE FIELD IF NOT EXISTS note ON block_reasons TYPE option<string>;",
         )
         .await?
         .check()?;
@@ -119,7 +126,7 @@ impl Projection for PlanningProjection {
             "DELETE FROM calendar_events; DELETE FROM calendar_answers;
              DELETE FROM planning_places; DELETE FROM planning_travel; DELETE FROM day_plans;
              DELETE FROM block_timers; DELETE FROM month_goals; DELETE FROM calendar_reads;
-             DELETE FROM hub_trial_weeks;",
+             DELETE FROM hub_trial_weeks; DELETE FROM block_reasons;",
         )
         .await?
         .check()?;
@@ -251,6 +258,25 @@ impl Projection for PlanningProjection {
                     .bind(("acted", p.acted))
                     .await?
                     .check()?;
+                    Ok(())
+                }
+                None => Ok(()),
+            },
+            "block_reasons_given" => match payload::<BlockReasonsGivenPayload>(event) {
+                Some(p) => {
+                    for a in p.answers {
+                        db.query(
+                            "UPSERT type::record('block_reasons', $key) SET
+                                date = $date, start = $start, reason = $reason, note = $note",
+                        )
+                        .bind(("key", format!("{}/{}", p.date, a.start)))
+                        .bind(("date", p.date.to_string()))
+                        .bind(("start", a.start))
+                        .bind(("reason", a.reason))
+                        .bind(("note", a.note))
+                        .await?
+                        .check()?;
+                    }
                     Ok(())
                 }
                 None => Ok(()),

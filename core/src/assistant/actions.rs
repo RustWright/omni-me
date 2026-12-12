@@ -54,6 +54,7 @@ pub enum ActionKind {
     ProjectClose,
     PlanSet,
     GoalSet,
+    BlockWhy,
     PersonFact,
 }
 
@@ -1324,6 +1325,31 @@ const GOAL_SET: ActionType = ActionType {
     trigger: Trigger::OnRequest,
 };
 
+/// Why the day's blocks ran long or short, answered in the evening shutdown: one card a night.
+const BLOCK_WHY: ActionType = ActionType {
+    name: crate::planning::misses::BLOCK_WHY,
+    kind: ActionKind::BlockWhy,
+    feature: Feature::Planning,
+    description: "Record why the day's blocks ran long or short, as the user said, all in one.",
+    params: &[
+        ActionParam::text("date", "The day the blocks were on, as YYYY-MM-DD.", 10)
+            .checked_by(valid_future_date),
+        ActionParam::list(
+            "answers",
+            "One per block: \"HH:MM reason\" or \"HH:MM reason: note\", the reason one of \
+             energy, distraction, interruptions, method, estimate, other.",
+            crate::planning::misses::MAX_ANSWER_CHARS,
+            crate::planning::misses::MAX_ASKED,
+        )
+        .checked_by(crate::planning::misses::valid_answer),
+    ],
+    produces: &[EventType::BlockReasonsGiven],
+    reversible: true,
+    reversibility: "A later answer for the same block replaces it; the log keeps both.",
+    autonomy: Autonomy::AlwaysAsk,
+    trigger: Trigger::OnRequest,
+};
+
 /// Rulings 102 and 128 (RULINGS.md): a fact about a person, confirmed by him, citing the line it
 /// rests on. Proposed only from the `person` verb, which a zero-retention seat alone holds (107).
 const PERSON_FACT: ActionType = ActionType {
@@ -1385,6 +1411,7 @@ pub const ALL_ACTIONS: &[ActionType] = &[
     PROJECT_CLOSE,
     PLAN_SET,
     GOAL_SET,
+    BLOCK_WHY,
     PERSON_FACT,
 ];
 
@@ -2085,6 +2112,27 @@ pub fn build_events(
             let month = payload.month.clone();
             task_event(EventType::MonthGoalsSet, month, device_id, &payload)
         }
+        ActionKind::BlockWhy => {
+            let date = day_arg(&args, "date").ok_or("the answers name no day")?;
+            let answers = args["answers"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(Value::as_str)
+                .map(crate::planning::misses::parse_answer)
+                .collect::<Result<Vec<_>, String>>()?;
+            if answers.is_empty() {
+                return Err("the answers list is empty".into());
+            }
+            let payload = crate::planning::misses::BlockReasons { date, answers };
+            task_event(
+                EventType::BlockReasonsGiven,
+                date.to_string(),
+                device_id,
+                &payload,
+            )
+        }
         ActionKind::PersonFact => {
             use crate::people::{Citation, FactRecordedPayload, SourceKind, SourceRef, assistant};
             let person_id = text_arg(&args, "person_id").ok_or("the fact names no person")?;
@@ -2527,6 +2575,10 @@ mod tests {
             ActionKind::GoalSet => json!({
                 "month": "2026-12",
                 "goals": ["Thesis ch. 2 drafted by 1 Dec"],
+            }),
+            ActionKind::BlockWhy => json!({
+                "date": "2026-12-14",
+                "answers": ["09:00 estimate", "14:00 interruptions: two calls"],
             }),
             ActionKind::PersonFact => json!({
                 "person_id": "so",

@@ -279,6 +279,21 @@ items from project task lists" in Settings → Planning: setting it either way e
 the line, and off drops hub items from "Waiting on the user". No assistant action changes a
 setting, so the switch is yours to flip.
 
+### Why a block missed its time
+
+The block timer already gives planned against actual, and the evening shutdown asks why when a
+block missed by more than 15 minutes and by more than a quarter of its plan: energy,
+distraction, interruptions, the method itself, a bad estimate, or other, with an optional note.
+Actual is elapsed time, as scheduling uses (ruling 93). At most three blocks a night are asked
+about, the largest misses first; a block whose timer still runs, never ran, or already has an
+answer is not. The answers come back as one `block.why` card a night, and accepting it records
+them (`block_reasons_given`); a later answer for the same block replaces the earlier one.
+
+The brief carries the tally, the last 7 days and last month, such as "3 estimate, 1
+interruptions", and the weekly plan and the monthly review say it in one line when looking
+back. It is asked the same evening because recalling why Tuesday's block ran long five days
+later is mostly guessing.
+
 **The brief carries what each ritual looks back on.** The last seven days' accepted plans, one
 line a day with any time a block's timer recorded, and last month's goals beside this month's,
 are built in code. The weekly plan and the monthly review read them there rather than searching:

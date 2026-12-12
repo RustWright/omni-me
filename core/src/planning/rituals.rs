@@ -30,8 +30,9 @@ const EVENING_PROMPT: &str = "Run my evening shutdown. Say in one line what toda
 plan held. For each block or small thing in it that I have not said is done, ask in one list \
 whether it is done, moves to another day, or is dropped. Never move anything without my answer: \
 to move one, propose `task.create` with the new `scheduled` day, or `task.update` if it is \
-already a task. Do not plan tomorrow; that happens in the morning. End with one line on the free \
-time tomorrow has.";
+already a task. Then ask why about each block under \"Ran long or short today\", if any, and \
+record the answers with `block.why`. Do not plan tomorrow; that happens in the morning. End with \
+one line on the free time tomorrow has.";
 
 const WEEKLY_PROMPT: &str = "Run my weekly plan. Say in two lines how last week went against \
 its plans. Then ask about at most 10 items that need a decision, oldest first: my open tasks and \

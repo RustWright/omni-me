@@ -51,7 +51,8 @@ struct Run {
 /// The actions each ritual may propose; anything else is outside its question.
 fn allowed(ritual: &str) -> &'static [&'static str] {
     match ritual {
-        rituals::EVENING | rituals::WEEKLY => &["task.create", "task.update"],
+        rituals::EVENING => &["task.create", "task.update", "block.why"],
+        rituals::WEEKLY => &["task.create", "task.update"],
         rituals::MONTHLY => &["goal.set"],
         _ => &[],
     }

@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use surrealdb::types::SurrealValue;
 
 use super::day::DayContext;
-use super::{goals, plan};
+use super::{goals, misses, plan};
 use crate::config::{ConfigKey, Feature, ResolvedConfig};
 use crate::db::Database;
 
@@ -36,7 +36,14 @@ with its other decisions; anywhere else, mention one only if the user asks. Neve
 drop or pull one in without their answer.\n\
 - Set a month's goals with `propose`, action `goal.set`, args: `month` (YYYY-MM) and `goals` (a \
 list of at most 5 short lines). Use the user's own words. It replaces any goals already set for \
-that month, so propose the whole set.";
+that month, so propose the whole set.\n\
+- In the evening shutdown only, ask why about each block under \"Ran long or short today\", in \
+one line each: energy, distraction, interruptions, the method, a bad estimate, or other. Then \
+propose `block.why` once with every answer, args: `date` (YYYY-MM-DD) and `answers` (a list, \
+each \"HH:MM reason\" or \"HH:MM reason: note\", the time as listed and the reason one of \
+energy, distraction, interruptions, method, estimate, other). Skip a block they do not answer.\n\
+- The weekly plan and the monthly review say \"Why blocks missed their time\" in one line when \
+looking back, if it is listed.";
 
 /// The context block: today, while any of it is left, then tomorrow.
 pub async fn context(db: &Database, config: &ResolvedConfig, now: DateTime<Utc>) -> String {
@@ -73,6 +80,7 @@ pub async fn context(db: &Database, config: &ResolvedConfig, now: DateTime<Utc>)
         }
     }
     out.push_str(&past_week(db, tz, today).await);
+    out.push_str(&miss_lines(db, tz, today).await);
     out.push_str(&week_ahead(db, config, now, today).await);
     out.push_str(&goal_lines(db, today).await);
     if config.enabled(Feature::Tasks) {
@@ -259,6 +267,58 @@ async fn past_week(db: &Database, tz: chrono_tz::Tz, today: NaiveDate) -> String
                 .map(|u| format!("{} ({} min)", u.title, u.minutes)),
         );
         out.push_str(&format!("\n- {day}: {}", items.join("; ")));
+    }
+    out
+}
+
+/// Today's blocks that missed their time, for the evening shutdown to ask about, and the reasons
+/// given over the last 7 days and last month, for the weekly plan and the monthly review.
+async fn miss_lines(db: &Database, tz: chrono_tz::Tz, today: NaiveDate) -> String {
+    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
+    let mut out = String::new();
+    match misses::misses(db, today, tz).await {
+        Ok(m) if !m.is_empty() => {
+            out.push_str("\n\n### Ran long or short today");
+            for b in m {
+                let off = b.took_min - b.planned_min;
+                let how = if off > 0 { "over" } else { "under" };
+                out.push_str(&format!(
+                    "\n- {}-{} {}: planned {} min, took {} ({} {how})",
+                    hm(b.start),
+                    hm(b.end),
+                    b.title,
+                    b.planned_min,
+                    b.took_min,
+                    off.abs()
+                ));
+            }
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "could not read today's missed blocks"),
+    }
+    let last_month_end = today.with_day(1).unwrap_or(today) - Duration::days(1);
+    let last_month_start = last_month_end.with_day(1).unwrap_or(last_month_end);
+    let mut tallies = Vec::new();
+    for (label, from, to) in [
+        (
+            "The last 7 days",
+            today - Duration::days(7),
+            today - Duration::days(1),
+        ),
+        ("Last month", last_month_start, last_month_end),
+    ] {
+        match misses::tally(db, from, to).await {
+            Ok(counts) => {
+                if let Some(line) = misses::tally_line(&counts) {
+                    tallies.push(format!("\n- {label}: {line}"));
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "could not tally why blocks missed their time"),
+        }
+    }
+    if !tallies.is_empty() {
+        out.push_str("\n\n### Why blocks missed their time");
+        out.push_str(&tallies.concat());
     }
     out
 }

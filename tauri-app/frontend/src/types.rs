@@ -1999,6 +1999,7 @@ impl AssistantProposal {
                 Some(month) => format!("Set the goals for {month}"),
                 None => "Set the month's goals".to_string(),
             },
+            "block.why" => "Record why blocks ran long or short".to_string(),
             // The person's id is opaque; the rationale names them (ruling 128).
             "person.fact" => "Record a fact about someone".to_string(),
             other => other.to_string(),
@@ -2154,9 +2155,14 @@ impl AssistantProposal {
             // The category is in the summary and the identities are opaque ULIDs
             // that mean nothing to a reader; the rationale is what carries this.
             "transaction.categorize" => return None,
-            "goal.set" => {
-                let goals = self.args.get("goals")?.as_array()?;
-                let lines: Vec<&str> = goals.iter().filter_map(|g| g.as_str()).collect();
+            "goal.set" | "block.why" => {
+                let key = if self.action == "goal.set" {
+                    "goals"
+                } else {
+                    "answers"
+                };
+                let items = self.args.get(key)?.as_array()?;
+                let lines: Vec<&str> = items.iter().filter_map(|g| g.as_str()).collect();
                 return (!lines.is_empty()).then(|| lines.join("\n"));
             }
             "person.fact" => {
@@ -2504,6 +2510,19 @@ mod proposal_tests {
         );
         assert_eq!(odd.summary(), "Set the month's goals");
         assert_eq!(odd.detail(), None);
+    }
+
+    #[test]
+    fn a_block_why_card_lists_each_answer() {
+        let p = proposal(
+            "block.why",
+            serde_json::json!({ "date": "2026-12-14", "answers": ["09:00 estimate", "14:00 interruptions: two calls"] }),
+        );
+        assert_eq!(p.summary(), "Record why blocks ran long or short");
+        assert_eq!(
+            p.detail().as_deref(),
+            Some("09:00 estimate\n14:00 interruptions: two calls")
+        );
     }
 
     #[test]
