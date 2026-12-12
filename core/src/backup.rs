@@ -430,7 +430,11 @@ fn fresh_stamp_dir(staging: &Path, stamp: &str) -> Result<PathBuf, String> {
     for entry in std::fs::read_dir(staging).map_err(|e| at(staging, e))? {
         let entry = entry.map_err(|e| at(staging, e))?;
         // Stamp directories only; the blob pass's upload list is a file, rewritten each run.
-        if entry.file_type().map_err(|e| at(&entry.path(), e))?.is_dir() {
+        if entry
+            .file_type()
+            .map_err(|e| at(&entry.path(), e))?
+            .is_dir()
+        {
             std::fs::remove_dir_all(entry.path()).map_err(|e| at(&entry.path(), e))?;
         }
     }
