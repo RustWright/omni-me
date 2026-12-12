@@ -2265,6 +2265,12 @@ pub fn validate_payload(
         EventType::MonthGoalsSet => {
             serde_json::from_value::<MonthGoalsSetPayload>(payload.clone()).map(|_| ())
         }
+        EventType::HubTrialWeek => {
+            serde_json::from_value::<HubTrialWeekPayload>(payload.clone()).map(|_| ())
+        }
+        EventType::BlockReasonsGiven => {
+            serde_json::from_value::<BlockReasonsGivenPayload>(payload.clone()).map(|_| ())
+        }
         EventType::PersonAdded => {
             serde_json::from_value::<crate::people::PersonAddedPayload>(payload.clone()).map(|_| ())
         }
