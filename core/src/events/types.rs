@@ -128,6 +128,8 @@ pub enum EventType {
     BlockTimerStopped,
     // The month's goals, set by the monthly review (rulings 98, 110).
     MonthGoalsSet,
+    // The hub items one weekly plan listed, and last week's since acted on (ruling 92).
+    HubTrialWeek,
     // People: the mention index, answers about it, and confirmed facts (rulings 102-104, 128).
     PersonAdded,
     PersonUpdated,
@@ -219,6 +221,7 @@ impl fmt::Display for EventType {
             EventType::BlockTimerPaused => "block_timer_paused",
             EventType::BlockTimerStopped => "block_timer_stopped",
             EventType::MonthGoalsSet => "month_goals_set",
+            EventType::HubTrialWeek => "hub_trial_week",
             EventType::PersonAdded => "person_added",
             EventType::PersonUpdated => "person_updated",
             EventType::MentionRecorded => "mention_recorded",
@@ -314,6 +317,7 @@ impl FromStr for EventType {
             "block_timer_paused" => Ok(EventType::BlockTimerPaused),
             "block_timer_stopped" => Ok(EventType::BlockTimerStopped),
             "month_goals_set" => Ok(EventType::MonthGoalsSet),
+            "hub_trial_week" => Ok(EventType::HubTrialWeek),
             "person_added" => Ok(EventType::PersonAdded),
             "person_updated" => Ok(EventType::PersonUpdated),
             "mention_recorded" => Ok(EventType::MentionRecorded),
@@ -411,6 +415,7 @@ impl EventType {
         EventType::BlockTimerPaused,
         EventType::BlockTimerStopped,
         EventType::MonthGoalsSet,
+        EventType::HubTrialWeek,
         EventType::PersonAdded,
         EventType::PersonUpdated,
         EventType::MentionRecorded,
@@ -555,7 +560,8 @@ impl EventType {
             | EventType::BlockTimerStarted
             | EventType::BlockTimerPaused
             | EventType::BlockTimerStopped
-            | EventType::MonthGoalsSet => &[Feature::Planning],
+            | EventType::MonthGoalsSet
+            | EventType::HubTrialWeek => &[Feature::Planning],
 
             EventType::PersonAdded
             | EventType::PersonUpdated
@@ -2013,6 +2019,9 @@ pub type DayPlanAcceptedPayload = crate::planning::plan::AcceptedPlan;
 /// A month's goals, replacing any set before. `aggregate_id` is the month, `YYYY-MM`.
 pub type MonthGoalsSetPayload = crate::planning::goals::MonthGoals;
 
+/// One weekly plan's hub listing. `aggregate_id` is the week's date.
+pub type HubTrialWeekPayload = crate::planning::hub_trial::HubTrialWeek;
+
 /// A timer action on a block of an accepted plan; the time is the event's timestamp.
 /// `aggregate_id` is [`BlockTimerPayload::key`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2497,6 +2506,7 @@ mod tests {
                 | EventType::BlockTimerPaused
                 | EventType::BlockTimerStopped
                 | EventType::MonthGoalsSet
+                | EventType::HubTrialWeek
                 | EventType::PersonAdded
                 | EventType::PersonUpdated
                 | EventType::MentionRecorded
@@ -2508,7 +2518,7 @@ mod tests {
                 | EventType::PersonMergeSet => counted += 1,
             }
         }
-        assert_eq!(counted, 85, "EventType::ALL does not list every variant");
+        assert_eq!(counted, 86, "EventType::ALL does not list every variant");
 
         let unique: std::collections::BTreeSet<String> =
             EventType::ALL.iter().map(|t| t.to_string()).collect();

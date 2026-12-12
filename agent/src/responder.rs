@@ -18,7 +18,7 @@ use omni_me_core::events::{
     ProposalDecision,
 };
 use omni_me_core::llm::LlmClient;
-use omni_me_core::planning::{ritual, rituals};
+use omni_me_core::planning::{hub_trial, ritual, rituals};
 use omni_me_core::sync::{PullEvent, PullScheduler};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -217,6 +217,9 @@ impl Responder<'_> {
 
     /// Author the prompt's question, then tidy its earlier threads.
     async fn raise(&self, prompt: &ScheduledPrompt) {
+        if prompt.name == rituals::WEEKLY {
+            self.record_hub_trial_week().await;
+        }
         let thread_id = ulid::Ulid::new().to_string();
         let message_id = ulid::Ulid::new().to_string();
         let payload = AssistantQuestionAskedPayload {
@@ -241,6 +244,22 @@ impl Responder<'_> {
             Err(e) => {
                 tracing::error!(prompt = prompt.name, error = %e, "could not build the scheduled question")
             }
+        }
+    }
+
+    /// The hub items this weekly plan lists, before it is raised (ruling 92). A failure costs
+    /// the trial one week's record and never the weekly plan.
+    async fn record_hub_trial_week(&self) {
+        let config = self.current_config().await;
+        let device_id = self.writer.device_id().to_string();
+        match hub_trial::week_event(self.db, &config, &device_id).await {
+            Ok(Some(event)) => {
+                if let Err(e) = self.writer.append_new(event).await {
+                    tracing::warn!(error = %e, "could not record the hub trial week");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!(error = %e, "could not read the hub trial week"),
         }
     }
 

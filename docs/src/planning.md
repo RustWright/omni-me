@@ -260,9 +260,24 @@ that you have not taken over, course deadlines still ahead with no task attached
 current?" line for each task list unchanged past Settings → Planning's threshold (21 days) in
 place of its items, and native tasks untouched past the other threshold (28 days), which only the
 weekly plan offers to drop. A repeating task is never offered, since it sits untouched between
-occurrences by design. Each part lists at most ten. Not yet built: the hub trial's record of
-acted against dismissed (92), and closing a course's project at term end (123), which waits on
-the LEARN feed.
+occurrences by design. Each part lists at most ten. Not yet built: closing a course's project at
+term end (123), which waits on the LEARN feed.
+
+### The hub trial
+
+Hub items surface on a 4-week trial (ruling 92). Just before each weekly plan is raised, the
+agent records which hub items it lists, and which of last week's have since been acted on: taken
+over as a task (which is how "a day to do it" is recorded) or no longer open in their project's
+task list. Anything else counts as dismissed, so ignoring an item is the signal, and the weekly
+plan asks nothing extra. The record is one `hub_trial_week` event per weekly plan; the result is
+summed from them, never counted. An item listed three weeks running counts three times.
+
+The weekly plan after the fourth scores it, and from then the brief carries one line, for
+example "of 14 hub items listed in 4 weekly plans, 5 were acted on within the week", and the
+weekly plan asks once whether hub items should keep surfacing. You decide it with "Show waiting
+items from project task lists" in Settings → Planning: setting it either way ends the trial and
+the line, and off drops hub items from "Waiting on the user". No assistant action changes a
+setting, so the switch is yours to flip.
 
 **The brief carries what each ritual looks back on.** The last seven days' accepted plans, one
 line a day with any time a block's timer recorded, and last month's goals beside this month's,

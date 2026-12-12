@@ -59,6 +59,7 @@ pub enum ConfigKey {
     PlanningFallbackHour,
     PlanningIndexStaleDays,
     PlanningTaskStaleDays,
+    PlanningHubSurfacing,
 }
 
 /// The tiers an alert kind can be set to. Review lists it in the daily summary.
@@ -131,6 +132,7 @@ pub const ALL_KEYS: &[ConfigKey] = &[
     ConfigKey::PlanningFallbackHour,
     ConfigKey::PlanningIndexStaleDays,
     ConfigKey::PlanningTaskStaleDays,
+    ConfigKey::PlanningHubSurfacing,
 ];
 
 /// The theme values `appearance.theme` accepts. `System` follows
@@ -213,6 +215,7 @@ impl fmt::Display for ConfigKey {
             ConfigKey::PlanningFallbackHour => "planning.fallback_hour",
             ConfigKey::PlanningIndexStaleDays => "planning.index_stale_days",
             ConfigKey::PlanningTaskStaleDays => "planning.task_stale_days",
+            ConfigKey::PlanningHubSurfacing => "planning.hub_surfacing",
         };
         write!(f, "{s}")
     }
@@ -264,6 +267,7 @@ impl FromStr for ConfigKey {
             "planning.fallback_hour" => Ok(ConfigKey::PlanningFallbackHour),
             "planning.index_stale_days" => Ok(ConfigKey::PlanningIndexStaleDays),
             "planning.task_stale_days" => Ok(ConfigKey::PlanningTaskStaleDays),
+            "planning.hub_surfacing" => Ok(ConfigKey::PlanningHubSurfacing),
             other => Err(format!("unknown config key: {other}")),
         }
     }
@@ -481,6 +485,9 @@ impl ConfigKey {
             // native task untouched 4 weeks is offered for drop in the weekly plan.
             ConfigKey::PlanningIndexStaleDays => ConfigValue::Int(21),
             ConfigKey::PlanningTaskStaleDays => ConfigValue::Int(28),
+            // Ruling 92 (RULINGS.md): on through a 4-week trial; setting it by hand ends the
+            // trial, so its layer, not its value, says whether he has decided.
+            ConfigKey::PlanningHubSurfacing => ConfigValue::Bool(true),
         }
     }
 
@@ -498,7 +505,8 @@ impl ConfigKey {
             | ConfigKey::FeaturePeople
             | ConfigKey::AssistantRerank
             | ConfigKey::AssistantCheckIn
-            | ConfigKey::NotifyChargesAtNight => ValueKind::Bool,
+            | ConfigKey::NotifyChargesAtNight
+            | ConfigKey::PlanningHubSurfacing => ValueKind::Bool,
             ConfigKey::AppearanceTheme
             | ConfigKey::AppearanceAccent
             | ConfigKey::AssistantEmbedModel
@@ -568,7 +576,8 @@ impl ConfigKey {
             | ConfigKey::PlanningEveningRoutine
             | ConfigKey::PlanningFallbackHour
             | ConfigKey::PlanningIndexStaleDays
-            | ConfigKey::PlanningTaskStaleDays => true,
+            | ConfigKey::PlanningTaskStaleDays
+            | ConfigKey::PlanningHubSurfacing => true,
             ConfigKey::FeatureJournal
             | ConfigKey::FeatureNotes
             | ConfigKey::FeatureRoutines
@@ -633,6 +642,7 @@ impl ConfigKey {
                 "Ask if a project's task list is current after (days)"
             }
             ConfigKey::PlanningTaskStaleDays => "Offer to drop a task untouched for (days)",
+            ConfigKey::PlanningHubSurfacing => "Show waiting items from project task lists",
         }
     }
 
@@ -686,7 +696,8 @@ impl ConfigKey {
             | ConfigKey::PlanningEveningRoutine
             | ConfigKey::PlanningFallbackHour
             | ConfigKey::PlanningIndexStaleDays
-            | ConfigKey::PlanningTaskStaleDays => None,
+            | ConfigKey::PlanningTaskStaleDays
+            | ConfigKey::PlanningHubSurfacing => None,
         }
     }
 
@@ -736,7 +747,8 @@ impl ConfigKey {
             | ConfigKey::PlanningEveningRoutine
             | ConfigKey::PlanningFallbackHour
             | ConfigKey::PlanningIndexStaleDays
-            | ConfigKey::PlanningTaskStaleDays => ConfigGroup::Planning,
+            | ConfigKey::PlanningTaskStaleDays
+            | ConfigKey::PlanningHubSurfacing => ConfigGroup::Planning,
         }
     }
 
@@ -1053,11 +1065,12 @@ mod tests {
                 | ConfigKey::PlanningEveningRoutine
                 | ConfigKey::PlanningFallbackHour
                 | ConfigKey::PlanningIndexStaleDays
-                | ConfigKey::PlanningTaskStaleDays => counted += 1,
+                | ConfigKey::PlanningTaskStaleDays
+                | ConfigKey::PlanningHubSurfacing => counted += 1,
             }
         }
         assert_eq!(
-            counted, 41,
+            counted, 42,
             "ALL_KEYS does not list every ConfigKey variant"
         );
 

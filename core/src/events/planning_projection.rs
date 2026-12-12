@@ -11,7 +11,8 @@ use super::store::{Event, EventError};
 use super::tasks_projection::{TimerState, TimerStep};
 use super::types::{
     BlockTimerPayload, CalendarAnsweredPayload, CalendarChangedPayload, CalendarReadPayload,
-    DayPlanAcceptedPayload, MonthGoalsSetPayload, PlaceSetPayload, TravelTimeSetPayload,
+    DayPlanAcceptedPayload, HubTrialWeekPayload, MonthGoalsSetPayload, PlaceSetPayload,
+    TravelTimeSetPayload,
 };
 
 /// Projection over the calendar as read in, his answers about it, his places and his accepted
@@ -32,7 +33,8 @@ impl Projection for PlanningProjection {
     }
 
     /// 2 added `day_plans`, 3 `block_timers`, 4 `month_goals`, 5 the timer on `block_timers`.
-    /// `calendar_reads` took no bump: no event predates it, and a bump rebuilds every device.
+    /// `calendar_reads` and `hub_trial_weeks` took no bump: no event predates them, and a bump
+    /// rebuilds every device.
     fn version(&self) -> u32 {
         5
     }
@@ -99,7 +101,13 @@ impl Projection for PlanningProjection {
              DEFINE FIELD IF NOT EXISTS source ON calendar_reads TYPE string;
              DEFINE FIELD IF NOT EXISTS ok ON calendar_reads TYPE bool;
              DEFINE FIELD IF NOT EXISTS error ON calendar_reads TYPE option<string>;
-             DEFINE FIELD IF NOT EXISTS changed_at ON calendar_reads TYPE datetime;",
+             DEFINE FIELD IF NOT EXISTS changed_at ON calendar_reads TYPE datetime;
+
+             -- One row per weekly plan, by its date: the hub trial's record (ruling 92).
+             DEFINE TABLE IF NOT EXISTS hub_trial_weeks SCHEMAFULL;
+             DEFINE FIELD IF NOT EXISTS week ON hub_trial_weeks TYPE string;
+             DEFINE FIELD IF NOT EXISTS listed ON hub_trial_weeks TYPE array<string>;
+             DEFINE FIELD IF NOT EXISTS acted ON hub_trial_weeks TYPE array<string>;",
         )
         .await?
         .check()?;
@@ -110,7 +118,8 @@ impl Projection for PlanningProjection {
         db.query(
             "DELETE FROM calendar_events; DELETE FROM calendar_answers;
              DELETE FROM planning_places; DELETE FROM planning_travel; DELETE FROM day_plans;
-             DELETE FROM block_timers; DELETE FROM month_goals; DELETE FROM calendar_reads;",
+             DELETE FROM block_timers; DELETE FROM month_goals; DELETE FROM calendar_reads;
+             DELETE FROM hub_trial_weeks;",
         )
         .await?
         .check()?;
@@ -225,6 +234,21 @@ impl Projection for PlanningProjection {
                     .bind(("month", p.month.clone()))
                     .bind(("body", body))
                     .bind(("ts", event.timestamp.to_rfc3339()))
+                    .await?
+                    .check()?;
+                    Ok(())
+                }
+                None => Ok(()),
+            },
+            "hub_trial_week" => match payload::<HubTrialWeekPayload>(event) {
+                Some(p) => {
+                    db.query(
+                        "UPSERT type::record('hub_trial_weeks', $week) SET
+                            week = $week, listed = $listed, acted = $acted",
+                    )
+                    .bind(("week", p.week.to_string()))
+                    .bind(("listed", p.listed))
+                    .bind(("acted", p.acted))
                     .await?
                     .check()?;
                     Ok(())

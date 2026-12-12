@@ -101,6 +101,12 @@ async fn waiting_lines(db: &Database, config: &ResolvedConfig, today: NaiveDate)
             return "\n\n### Waiting on the user\nThis could not be read.".to_string();
         }
     };
+    // Off once he ends the hub trial that way (ruling 92).
+    let hub = if config.bool_of(ConfigKey::PlanningHubSurfacing) {
+        w.hub
+    } else {
+        Vec::new()
+    };
     let mut lines: Vec<String> = Vec::new();
     let mut part = |items: Vec<String>| {
         let more = items.len().saturating_sub(MAX_WAITING);
@@ -110,8 +116,7 @@ async fn waiting_lines(db: &Database, config: &ResolvedConfig, today: NaiveDate)
         }
     };
     part(
-        w.hub
-            .iter()
+        hub.iter()
             .map(|h| match &h.due {
                 Some(d) => format!("From the {} task list: {}, due {d}", h.project, h.title),
                 None => format!("From the {} task list: {}", h.project, h.title),
@@ -141,6 +146,11 @@ async fn waiting_lines(db: &Database, config: &ResolvedConfig, today: NaiveDate)
             .map(|t| format!("Untouched for weeks, offer to drop in the weekly plan only: {t}"))
             .collect(),
     );
+    match super::hub_trial::pending_outcome(db, config).await {
+        Ok(Some(o)) => lines.push(super::hub_trial::line(&o)),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "could not read the hub trial for the planning brief"),
+    }
     if lines.is_empty() {
         return String::new();
     }

@@ -5,6 +5,7 @@ pub mod brief;
 pub mod day;
 pub mod fit;
 pub mod goals;
+pub mod hub_trial;
 pub mod places;
 pub mod plan;
 pub mod reminders;
