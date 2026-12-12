@@ -413,13 +413,36 @@ async fn nightly(
     last_export: Option<u64>,
 ) -> Result<NightlyPass, String> {
     let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-    let dir = paths.staging.join(&stamp);
-    tokio::fs::create_dir_all(&dir)
+    let (staging, s) = (paths.staging.clone(), stamp.clone());
+    let dir = tokio::task::spawn_blocking(move || fresh_stamp_dir(&staging, &s))
         .await
-        .map_err(|e| format!("staging {}: {e}", dir.display()))?;
+        .map_err(|e| format!("staging task: {e}"))??;
     let result = nightly_in(rc, cfg, db, paths, sample_from, last_export, &stamp, &dir).await;
     let _ = tokio::fs::remove_dir_all(&dir).await;
     result
+}
+
+/// Tonight's stamp directory, owner-only, after removing every earlier one. A run killed
+/// mid-export leaves a plaintext database and credentials copy that nothing else would sweep.
+fn fresh_stamp_dir(staging: &Path, stamp: &str) -> Result<PathBuf, String> {
+    let at = |p: &Path, e: std::io::Error| format!("staging {}: {e}", p.display());
+    std::fs::create_dir_all(staging).map_err(|e| at(staging, e))?;
+    for entry in std::fs::read_dir(staging).map_err(|e| at(staging, e))? {
+        let entry = entry.map_err(|e| at(staging, e))?;
+        // Stamp directories only; the blob pass's upload list is a file, rewritten each run.
+        if entry.file_type().map_err(|e| at(&entry.path(), e))?.is_dir() {
+            std::fs::remove_dir_all(entry.path()).map_err(|e| at(&entry.path(), e))?;
+        }
+    }
+    let dir = staging.join(stamp);
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&dir).map_err(|e| at(&dir, e))?;
+    Ok(dir)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -773,5 +796,25 @@ mod tests {
         assert_eq!(copy_into(&src, &dst).unwrap(), 1);
         assert!(dst.join("state/omni-me/paused_sources.toml").exists());
         assert_eq!(copy_into(&dir.path().join("absent"), &dst).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_new_stamp_sweeps_a_killed_run_and_keeps_the_upload_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("backup-staging");
+        std::fs::create_dir_all(staging.join("20261201T000000Z/config")).unwrap();
+        std::fs::write(staging.join("20261201T000000Z/db.surql"), "plaintext").unwrap();
+        std::fs::write(staging.join("blobs-to-upload.txt"), "h\n").unwrap();
+
+        let new = fresh_stamp_dir(&staging, "20261212T000000Z").unwrap();
+        assert!(!staging.join("20261201T000000Z").exists());
+        assert!(staging.join("blobs-to-upload.txt").exists());
+        assert!(new.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&new).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
     }
 }
