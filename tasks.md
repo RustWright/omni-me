@@ -53,7 +53,11 @@ builds follow them.
   token today and must learn the service-account flow, tested on dev, before he creates a key. [M]
 - [0145] **Only people data is gated to ZDR seats; ruling 139 says all of it.** `zero_retention`
   gates only the person verb (`session.rs:263`). Refuse any seat without it, at every outbound
-  model call (chat, rituals, extractor, embeddings if remote); live's DeepInfra seats pass today. [M]
+  model call (chat, rituals, extractor, embeddings if remote); live's DeepInfra seats pass today.
+  Built (`bc14269`, CI green): both builders refuse an unattested seat; agent env redirect
+  attests via `OMNI_AGENT_LLM_ZERO_RETENTION`. Dev's credentials attest only `[llm.interactive]`,
+  so 6 of 7 seats would be refused: live's file must be checked and attested before release.
+  Left: the dev check (agent `dev-bc14269`, pull needs his go). [M]
 - [0128] **Live OOM-loops on restart:** SurrealKV's startup compaction needs ~2.1 GB against a
   1500m cap. It happened on live 12-02 to 12-05 (13,073 restarts, then recovered alone); evidence
   and his decision (option B) in overlay `DECISION_LOG_2026-12-06.md`. His call 12-11: run it in
