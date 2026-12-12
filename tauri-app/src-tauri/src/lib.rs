@@ -528,33 +528,15 @@ pub fn run() {
                 let projections = ProjectionRunner::new(db.clone(), registered)
                     .with_search_indexes(omni_me_core::events::SearchIndexes::None);
 
-                projections
-                    .init_all()
-                    .await
-                    .expect("failed to initialize projections");
-
                 let device_id = load_or_create(&app_data, DEVICE_ID_FILE, || {
                     ulid::Ulid::new().to_string()
                 });
 
-                let server_url = resolve_server_url(&app_data, non_production);
-                let server_token =
-                    load_or_create(&app_data, SERVER_TOKEN_FILE, String::new);
-                let timezone = load_or_create(&app_data, TIMEZONE_FILE, || {
-                    iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".to_string())
-                });
-                let base_currency =
-                    load_or_create(&app_data, BASE_CURRENCY_FILE, || "CAD".to_string());
-                let roster = load_roster(&app_data);
-
-                // `has_server_token`, never the token itself — this line is the first
-                // thing in every log the user might paste into an issue.
-                tracing::info!(device_id = %device_id, server_url = %server_url, has_server_token = !server_token.trim().is_empty(), timezone = %timezone, roster_len = roster.len(), non_production, "App initialized");
-
                 // Audit the log's device_id spread and warn on the orphan signature (local events
                 // under an unbound id with no successful pull: data that can never be pushed).
                 // Spawned after 5 s, never awaited: it scans the whole log, and this block gates
-                // the window's first paint while nothing reads the result.
+                // the window's first paint while nothing reads the result. Before `init_all`, so
+                // a projection start that never finishes cannot also hide the log's contents.
                 {
                     let audit_db = db.clone();
                     let audit_device_id = device_id.clone();
@@ -581,6 +563,25 @@ pub fn run() {
                         }
                     });
                 }
+
+                projections
+                    .init_all()
+                    .await
+                    .expect("failed to initialize projections");
+
+                let server_url = resolve_server_url(&app_data, non_production);
+                let server_token =
+                    load_or_create(&app_data, SERVER_TOKEN_FILE, String::new);
+                let timezone = load_or_create(&app_data, TIMEZONE_FILE, || {
+                    iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".to_string())
+                });
+                let base_currency =
+                    load_or_create(&app_data, BASE_CURRENCY_FILE, || "CAD".to_string());
+                let roster = load_roster(&app_data);
+
+                // `has_server_token`, never the token itself — this line is the first
+                // thing in every log the user might paste into an issue.
+                tracing::info!(device_id = %device_id, server_url = %server_url, has_server_token = !server_token.trim().is_empty(), timezone = %timezone, roster_len = roster.len(), non_production, "App initialized");
 
                 let timezone_shared = Arc::new(tokio::sync::RwLock::new(timezone));
 
