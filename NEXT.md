@@ -6,8 +6,7 @@ live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`
 
 ## ▶ NEXT ACTION — move sessions to the overlay, before anything else (his call 12-12)
 Plan and checklist: overlay `SESSION_HOME_MOVE.md`. Launch from here one last time to do it.
-[0141]'s contacts guard is installed here (`dc58bcc`). The S9 is reset on 1.2.22-dev, synced
-to a laptop hub (dev copy, now stopped); point it at dev's box :3001 when dev runs again.
+The S9 (reset, 1.2.22-dev) syncs to a stopped laptop hub; point it at dev's :3001 when dev runs.
 ⛔ Dev's server on the box stays stopped (12-08 outage): dev runs on laptop hubs under local Docker.
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new
 reports also become issues daily (`gh issue list -R RustWright/omni-me-private -l feedback`).
