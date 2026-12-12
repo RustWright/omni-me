@@ -1,9 +1,9 @@
-# [0074] research — tasks and projects, planning, people
+# Research: tasks and projects, planning, people
 
 **Answered 2026-11-18/19 in the planning session: the rulings are `RULINGS.md` 90–109, and §6
 maps each question to its ruling.** Where this file and a ruling differ, the ruling wins.
 
-Pre-read for the [0074] planning session. Written 2026-11-16, alongside the Cycle 5 close, from
+Pre-read for the Cycle 6 planning session. Written 2026-11-16, alongside the Cycle 5 close, from
 his 14 answers (Appendix A, at the end). **Nothing here is a ruling.**
 Sections 2–3 report evidence; section 4 is my proposal, built on it; section 6 lists what he
 still has to decide.
@@ -1081,7 +1081,7 @@ cited in §5; the seven `.omni/tasks.toml` indexes (measured 2026-11-16); sessio
 
 ---
 
-## Appendix B — checked after [0102] for the planning build (2026-11-19)
+## Appendix B — checked after the planning design for the planning build (2026-11-19)
 
 [P] = read in the official docs this date; [I] = my inference; "not stated" means the page is
 silent, not that the answer is no.
@@ -1109,11 +1109,11 @@ silent, not that the answer is no.
 - [P] Android extras that fit a running timer: `ongoing` (cannot be dismissed) and
   `uses_chronometer` (a live counter in the notification), both Android only.
 - Not stated: whether a scheduled (`Schedule::At`) notification can carry an action type, and
-  whether a tap reaches the app when it was killed. Both are [0104]'s to test on his phone.
-- The stack is held below tauri 2.12, so [0104] may run an older plugin than these docs [P,
-  `tasks.md` [0104]]; recheck its API before relying on any of the above.
+  whether a tap reaches the app when it was killed. Both are for the phone test below.
+- The stack is held below tauri 2.12, so the phone test may run an older plugin than these docs [P,
+  `git show cc20caa:tasks.md` [0104]]; recheck its API before relying on any of the above.
 
-**[0104] results (2026-11-20)**: plugin 2.4.0, the last on tauri ^2.10, on the S9 (Android 10),
+**Phone test results (2026-11-20)**: plugin 2.4.0, the last on tauri ^2.10, on the S9 (Android 10),
 driven over DevTools from branch `spike/0104-notifications`. [T] = tested on the phone, [S] =
 read in the 2.4.0 or tauri 2.10.3 source.
 - [T] A `Schedule::At` reminder with `allowWhileIdle` fires with the app killed (swiped, not

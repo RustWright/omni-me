@@ -59,6 +59,9 @@ jobs:
         working-directory: tauri-app/frontend
         run: cargo fmt --all -- --check
 
+      - name: No bound LIMIT in SurrealQL
+        run: python3 scripts/check-query-limits.py
+
   # Compute which areas actually changed (robust git-diff, not substring matching)
   # so the expensive build jobs only run when their sources moved.
   changes:

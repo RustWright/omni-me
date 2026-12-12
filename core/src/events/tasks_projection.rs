@@ -6,7 +6,7 @@ use surrealdb::types::SurrealValue;
 use crate::db::Database;
 use crate::tasks::{TaskField, TaskStatus, parse_due};
 
-use super::projection::Projection;
+use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 use super::types::{
     DeadlineFeedReceivedPayload, HubIndexReceivedPayload, TaskCreatedPayload, TaskModifiedPayload,
@@ -62,8 +62,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS timer_active_secs ON tasks TYPE int;
              DEFINE FIELD IF NOT EXISTS active_secs_total ON tasks TYPE int;
              DEFINE FIELD IF NOT EXISTS elapsed_secs_total ON tasks TYPE int;
-             DEFINE INDEX IF NOT EXISTS idx_task_title_fts ON tasks
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS task_projects SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS project_id ON task_projects TYPE string;
@@ -73,8 +71,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS ends_on ON task_projects TYPE option<string>;
              DEFINE FIELD IF NOT EXISTS closed ON task_projects TYPE bool;
              DEFINE FIELD IF NOT EXISTS created_at ON task_projects TYPE datetime;
-             DEFINE INDEX IF NOT EXISTS idx_task_project_name_fts ON task_projects
-                 FIELDS name FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS hub_indexes SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS project ON hub_indexes TYPE string;
@@ -99,8 +95,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS blocked_by ON hub_tasks TYPE array<string>;
              DEFINE FIELD IF NOT EXISTS needs_you ON hub_tasks TYPE bool;
              DEFINE FIELD IF NOT EXISTS is_open ON hub_tasks TYPE bool;
-             DEFINE INDEX IF NOT EXISTS idx_hub_task_title_fts ON hub_tasks
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              -- The last read of each deadline feed, replaced whole per read like hub_tasks.
              DEFINE TABLE IF NOT EXISTS feed_deadlines SCHEMAFULL;
@@ -111,8 +105,6 @@ impl Projection for TasksProjection {
              DEFINE FIELD IF NOT EXISTS title ON feed_deadlines TYPE string;
              DEFINE FIELD IF NOT EXISTS due_date ON feed_deadlines TYPE string;
              DEFINE FIELD IF NOT EXISTS due_time ON feed_deadlines TYPE option<string>;
-             DEFINE INDEX IF NOT EXISTS idx_feed_deadline_title_fts ON feed_deadlines
-                 FIELDS title FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS deadline_feeds SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS source ON deadline_feeds TYPE string;
@@ -123,6 +115,35 @@ impl Projection for TasksProjection {
         .await?
         .check()?;
         Ok(())
+    }
+
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[
+            SearchIndex {
+                table: "tasks",
+                name: "idx_task_title_fts",
+                field: "title",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "task_projects",
+                name: "idx_task_project_name_fts",
+                field: "name",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "hub_tasks",
+                name: "idx_hub_task_title_fts",
+                field: "title",
+                ledger: false,
+            },
+            SearchIndex {
+                table: "feed_deadlines",
+                name: "idx_feed_deadline_title_fts",
+                field: "title",
+                ledger: false,
+            },
+        ]
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {
@@ -349,20 +370,40 @@ pub struct TimerState {
     pub elapsed_total: i64,
 }
 
+/// One timer control, for a task's timer or a plan block's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimerStep {
+    Start,
+    Pause,
+    Stop,
+}
+
+impl TimerStep {
+    /// The step a timer event names, task or block; `None` for any other event.
+    pub fn of(event_type: &str) -> Option<TimerStep> {
+        match event_type {
+            "task_timer_started" | "block_timer_started" => Some(TimerStep::Start),
+            "task_timer_paused" | "block_timer_paused" => Some(TimerStep::Pause),
+            "task_timer_stopped" | "block_timer_stopped" => Some(TimerStep::Stop),
+            _ => None,
+        }
+    }
+}
+
 impl TimerState {
     /// Apply a start, pause or stop at `at`. A repeat of the current state is a no-op, so a
     /// double tap or a replay changes nothing.
-    pub fn step(&mut self, kind: &str, at: DateTime<Utc>) {
-        match kind {
-            "task_timer_started" if !self.running => {
+    pub fn step(&mut self, step: TimerStep, at: DateTime<Utc>) {
+        match step {
+            TimerStep::Start if !self.running => {
                 self.session_start.get_or_insert(at);
                 self.running_since = Some(at);
                 self.running = true;
             }
-            "task_timer_paused" if self.running => {
+            TimerStep::Pause if self.running => {
                 self.close_span(at);
             }
-            "task_timer_stopped" => {
+            TimerStep::Stop => {
                 if self.running {
                     self.close_span(at);
                 }
@@ -436,7 +477,9 @@ async fn on_timer(
         active_total: row.active_secs_total.unwrap_or(0),
         elapsed_total: row.elapsed_secs_total.unwrap_or(0),
     };
-    state.step(kind, at);
+    if let Some(step) = TimerStep::of(kind) {
+        state.step(step, at);
+    }
     db.query(
         "UPDATE type::record('tasks', $id) SET
             timer_state = $state,
@@ -613,17 +656,17 @@ mod tests {
     #[test]
     fn a_paused_session_counts_active_and_elapsed_apart() {
         let mut t = TimerState::default();
-        t.step("task_timer_started", at("2026-11-21T09:00:00Z"));
-        t.step("task_timer_started", at("2026-11-21T09:05:00Z"));
-        t.step("task_timer_paused", at("2026-11-21T09:20:00Z"));
+        t.step(TimerStep::Start, at("2026-11-21T09:00:00Z"));
+        t.step(TimerStep::Start, at("2026-11-21T09:05:00Z"));
+        t.step(TimerStep::Pause, at("2026-11-21T09:20:00Z"));
         assert_eq!(t.label(), Some("paused"));
-        t.step("task_timer_paused", at("2026-11-21T09:25:00Z"));
-        t.step("task_timer_started", at("2026-11-21T09:30:00Z"));
-        t.step("task_timer_stopped", at("2026-11-21T09:50:00Z"));
+        t.step(TimerStep::Pause, at("2026-11-21T09:25:00Z"));
+        t.step(TimerStep::Start, at("2026-11-21T09:30:00Z"));
+        t.step(TimerStep::Stop, at("2026-11-21T09:50:00Z"));
         assert_eq!(t.label(), None);
         assert_eq!(t.active_total, 40 * 60);
         assert_eq!(t.elapsed_total, 50 * 60);
-        t.step("task_timer_stopped", at("2026-11-21T10:00:00Z"));
+        t.step(TimerStep::Stop, at("2026-11-21T10:00:00Z"));
         assert_eq!(t.elapsed_total, 50 * 60, "a second stop adds nothing");
     }
 
@@ -683,7 +726,9 @@ mod tests {
     #[tokio::test]
     async fn a_task_is_created_changed_timed_and_closed() {
         let db = crate::db::test_db().await;
-        TasksProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&TasksProjection, &db)
+            .await
+            .unwrap();
         let apply = |e: Event| {
             let db = db.clone();
             async move { TasksProjection.apply(&e, &db).await.unwrap() }
@@ -742,7 +787,9 @@ mod tests {
     #[tokio::test]
     async fn a_pushed_index_replaces_its_project_and_no_other() {
         let db = crate::db::test_db().await;
-        TasksProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&TasksProjection, &db)
+            .await
+            .unwrap();
         let push = |project: &str, ids: &[&str], ts: &str| {
             let tasks: Vec<serde_json::Value> = ids
                 .iter()

@@ -1,6 +1,6 @@
 //! Mail triage: one cheap word on whether an email could record money, ahead of
 //! full extraction. Shadow mode only: the verdict is recorded and nothing is skipped.
-//! Measurements and the shadow-first decision: `tasks.md` § Mail triage seat.
+//! Measurements and the shadow-first decision: `docs/src/auto-import.md`.
 
 use std::sync::Arc;
 
@@ -168,7 +168,8 @@ mod tests {
     }
 
     const BASE: &str = "[llm]\nprovider = \"openai_compatible\"\n\
-        base_url = \"https://example.test/v1\"\nmodel = \"expensive\"\napi_key = \"k\"\n";
+        base_url = \"https://example.test/v1\"\nmodel = \"expensive\"\napi_key = \"k\"\n\
+        zero_retention = true\n";
 
     #[test]
     fn no_table_means_no_seat_rather_than_the_base_model() {

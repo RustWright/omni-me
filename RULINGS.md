@@ -6,7 +6,7 @@ fails CI when a cited number is missing here. A number is never reused: a revise
 keeps its number, and retiring one means changing the code that cites it.
 
 The reasoning behind 1–80 is in `git show 7ef0e55:tasks.md` (search the topic), in
-`docs/src/`, or at the edit site. 81–89 were recorded only in code comments until [0073]; the
+`docs/src/`, or at the edit site. 81–89 were recorded only in code comments until 2026-11-18; the
 edit site carries their reasoning. These are settled. Do not re-open one without a new reason.
 
 ## Product shape
@@ -24,6 +24,14 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   question first. `belief.record` is refused until the run has listed a date range reaching
   the last 30 days. The daily check-in proposes retiring beliefs that no longer hold, and
   it is off by default.
+- **139.** None of his data goes to a provider that retains it: every model call the app makes
+  goes to a seat attested `zero_retention = true`, and any other seat is refused, not just for
+  people data (107). A better assistant from looser providers was the alternative, and he
+  declined it. Development by Claude Code is outside this rule, by his acceptance.
+- **138.** A belief may name other people, and nothing in code refuses one that does: some
+  conclusions about him only make sense alongside someone else, and which models may read
+  beliefs is settled by which seats he trusts, not by the text. A misfiled belief is caught at
+  the ask-only approval (4). A known-name guard on `belief.record` was the alternative.
 - **5.** The archive is a filing cabinet, not an inbox: no badge. Emails render in the archive.
   It is not a mail client. The mailbox is never written to (`EXAMINE`). Gmail write-back is
   the stated destination once trust is built: deferred, not rejected.
@@ -123,6 +131,9 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   empty, pointing at its archived copy.
 - **89.** A batch may be committed from the list without opening it only when the sender
   authenticated, the line items summed to a stated total, and nothing raised a warning.
+- **132.** A two-currency entry that does not balance is priced to balance on save, as hledger
+  infers a conversion, and the form shows the rate before saving. The non-base currency
+  is priced in the base; with no base among them, the received side in the given side.
 
 ## Data and operations
 - **42.** Live is the pause. Every live step waits for the user's go, one at a time. Dev is mine.
@@ -207,7 +218,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   server or Android build. The user installs any tool it needs.
 - **72.** Order: Part 2a, then notifications slice 1, then the logbooks, so the
   source-failure alert lands before the writing. Slices 2–4 sit after the logbooks in
-  `tasks.md`; that placement is my reading, not stated.
+  the task order; that placement is my reading, not stated.
 
 ## Job contract (Part 2a; rationale in `docs/src/agents.md`)
 - **73.** Every job declares: name, shape (agent, workflow, plain code), trigger, host, off switch,
@@ -231,9 +242,9 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   rules (loaded when matching files are touched), procedures in skills, and the test layers stay
   as they are: module tests for development work, the benches for the runtime agent.
 - **80.** Those rules never reach the public repo: synced and project-scoped like memory. Mechanism:
-  `tasks.md` [0083].
+  `git show cc20caa:tasks.md` [0083].
 
-## Tasks, planning and people ([0074]; rationale in `PUSH_0074_RESEARCH.md` §1–§6)
+## Tasks, planning and people (rationale in `TASKS_PLANNING_PEOPLE_RESEARCH.md` §1–§6)
 - **90.** Tasks are hub and native. Repo and `~/life` tasks arrive read-only through
   `.omni/tasks.toml` (`~/life`'s `USER` items are handed over, 121); omni-me owns tasks and
   projects made in-app or by the assistant. Session 2's task design (`research.md`) is an input,
@@ -295,21 +306,24 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **106.** Live, a mention whose source date is older than the one-day question window gets a
   pointer only (mine, uncontested).
 - **107.** Other people's data goes to ZDR seats only. Benches use synthetic people data to start,
-  reconsidered if quality disappoints. The OpenRouter privacy setting ([0010]) is confirmed before
+  reconsidered if quality disappoints. The OpenRouter privacy setting is confirmed before
   OpenRouter's next use, for anything. Done, and live's role D (an open-weights model on DeepInfra,
-  called directly) confirmed zero-retention by the user from DeepInfra's data-privacy page.
+  called directly) confirmed zero-retention by the user from DeepInfra's data-privacy page. That
+  policy covers every model DeepInfra serves, and live's interactive seat is direct to DeepInfra
+  too (his answer, 11-27), so people data may go through chat and the rituals. A seat moved off
+  DeepInfra direct loses that until its provider is checked.
 - **108.** A confirmed fact outlives its source email under retention, keeping the quoted sentence
   and the sender, date and subject, marked "source expired".
 - **109.** Order: tasks, planning, people, with the people data prep beside the task build. The UI
   design session comes before any build, and the Cycle 5 test gaps on the summary and tiers come
   before the scheduled-prompt work.
 - **110.** The read-only view beside chat (100) is one scroll: what is left of today, then the rest
-  of the week as planned-against-free rows, then the month's goals (candidate C, `design/0102/`).
-  Provisional until he has used it.
+  of the week as planned-against-free rows, then the month's goals (candidate C,
+  `design/planning-people/`). Provisional until he has used it.
 - **111.** An all-day calendar event is a label: it never takes free time and never enters the
   timeline. One that looks like it takes the day is asked about once, and the answer holds for
   that event or series. "Show me as" is not trusted, since hand-entered birthdays are ordinary
-  events. Reviewed after the calendar data prep ([0112]).
+  events. Reviewed after the calendar data prep.
 - **112.** Planning is a specialist, as the ledger is (15): routing picks a planning brief, code
   tools compute free time and fit, and a validator refuses a plan with a block on an event, outside
   the window or overlapping another, back to the model on the same turn. The morning ritual is a
@@ -329,25 +343,25 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **116.** Overlapping calendar events count once toward busy time; exact duplicates (same title
   and time) merge silently. A real clash is one line on the plan card asking which he is going
   to; travel (115) assumes the earlier until he answers, and an answer holds for that day only.
-  Reviewed after the calendar data prep ([0112]), as 111 is.
-- **117.** The morning plan card is section 1 of `design/0102/`: calendar events inline and greyed
-  so the fit can be checked, the fit line the one coloured line and never blocking Accept, "Skip
-  today" free of any follow-up, and a re-plan collapsing the old card to one line, its approval
-  refused. No "From:" row; a line appears only when an input could not be read.
-- **118.** People questions are section 2 of `design/0102/`, provisional until tested: one tap
-  answers with Undo and no confirm, email sources labelled amber (103), a new person provisional
-  until a second mention or his confirmation, and misspellings handled in "Someone I know…": a
-  search of everyone in the row, prefilled with the name, then one typo question (a hidden alias,
-  or a shown "also" name).
+  Reviewed after the calendar data prep, as 111 is.
+- **117.** The morning plan card is section 1 of `design/planning-people/`: calendar events inline
+  and greyed so the fit can be checked, the fit line the one coloured line and never blocking
+  Accept, "Skip today" free of any follow-up, and a re-plan collapsing the old card to one line, its
+  approval refused. No "From:" row; a line appears only when an input could not be read.
+- **118.** People questions are section 2 of `design/planning-people/`, provisional until tested:
+  one tap answers with Undo and no confirm, email sources labelled amber (103), a new person
+  provisional until a second mention or his confirmation, and misspellings handled in "Someone I
+  know…": a search of everyone in the row, prefilled with the name, then one typo question (a hidden
+  alias, or a shown "also" name).
 - **119.** A person view is reached three ways: a name tapped in chat or on a card, the assistant
   answering with a link, and a People tab with search. The tab is kept despite screens retiring
   for chat, because it must work when the assistant is down or slow: search and the person view
   read local records with no model call.
-- **120.** The person view is section 3 of `design/0102/`: read-only with Undo and "Wrong?" on its
-  links, a source chip on every fact, and roles, keep-in-touch cadence and project or goal links
-  left to the people data prep ([0108]). The People tab searches locally by text and spelling
-  closeness, one matcher shared with "Someone I know…" (118), never semantically: questions in
-  plain language go to the assistant.
+- **120.** The person view is section 3 of `design/planning-people/`: read-only with Undo and
+  "Wrong?" on its links, a source chip on every fact, and roles, keep-in-touch cadence and project
+  or goal links left to the people data prep. The People tab searches locally by text and spelling
+  closeness, one matcher shared with "Someone I know…" (118), never semantically: questions in plain
+  language go to the assistant.
 - **121.** A `USER` item in a `~/life` index is proposed once as a native task, keyed by its hub
   id, and once accepted omni-me owns its status and ignores that id in the index. The topic's
   next session closes the entry: SessionStart asks the server which ids were taken over (about a
@@ -380,7 +394,7 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   identifying detail, where they live or can be found), one line in his words, the date it was
   true as of, the line it cites, and his confirmation. Interactions are pointers in the mention
   index, not facts. Sensitive kinds (health, an address, money) are never proposed: recorded only
-  when he asks in chat. His own deliberate note lines ("Eric, tall, glasses") are the first source.
+  when he asks in chat. His own deliberate note lines ("Ysolde, tall, glasses") are the first source.
 - **129.** People serves recall before talking first, with the professional network as part of it:
   who someone is, where he met them, what they do. The person view leads with identifying
   details. Keeping in touch waits for its cadence (120); admin counterparts need little new.
@@ -390,3 +404,28 @@ edit site carries their reasoning. These are settled. Do not re-open one without
 - **131.** A repeating obligation (rent, renewals) is a task with a repeat rule, and each
   occurrence is its own task with its own due date, so one slipping never moves the next and the
   record shows which were late. Not routines, which are habits (`Frequency::Custom` is [2,31]).
+- **133.** The calendar is read through the Google Calendar API with a read-only scope, not the
+  secret iCal address: Google expands recurrence and serves edits at once, which 113 needs.
+  The Google connector lives in the private overlay, as bank drivers do; the public engine holds a
+  provider-neutral event, a calendar-source interface and all of planning, so an adopter plugs in
+  their own source. It signs in as a service account that he shares each calendar with, read-only
+  (his call, 12-11): it reads only what is shared and never expires weekly. OAuth was dropped because
+  Google blocks publishing a personal app out of Testing, where its token expires in 7 days.
+- **134.** A month's goals (110) are a few free-text lines in his words, proposed by the monthly
+  review as one card and approved like a plan. A later set for the month replaces the earlier one.
+  The view lists them read-only, with no progress line; linking a goal to something measured can
+  come later as an optional field on the same record.
+- **135.** The rituals (morning plan, evening shutdown, weekly plan, monthly review) are answered by
+  the interactive seat, not Batch, though nobody is waiting. Measured on dev, 11-26
+  (`--bench-rituals`, 9 runs a seat): interactive 9/9 at a 7 s median and half the tokens; Batch
+  8/9 with a 300 s stall and a 27 s median; Batch without reasoning cost 7× the tokens and leaked
+  its internals. Other scheduled questions stay on Batch. Cost per token was not measured.
+- **136.** Names that match nobody on file are spotted by role D, the zero-retention seat (107),
+  reading each new journal entry. Known names and aliases are matched locally, with no model. A
+  local capitalised-word pass was the alternative: free, but the prep found it mixes in apps,
+  places and ordinary words ("Will", "Long"), each one a tap on the evening card.
+- **137.** An email is a people mention only when its sender is a person: a display name matching
+  someone on file, or one role D judges a person's rather than an organisation's. Vendor and
+  institution mail is never asked about, though the mailbox is mostly that. "Unlinked" on an email
+  mention silences that sender address until he undoes it. A confirmed address on mail passing
+  sender authentication links as a guess (103). Every sender asked about was the alternative.

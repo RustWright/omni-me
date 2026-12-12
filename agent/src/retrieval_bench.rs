@@ -18,7 +18,8 @@ use omni_me_core::config::{
     ConfigKey, ConfigMap, ConfigValue, Feature, RERANK_MODEL_VALUES, ResolvedConfig,
 };
 use omni_me_core::db::Database;
-use omni_me_core::events::{NotesProjection, Projection};
+use omni_me_core::events::NotesProjection;
+use omni_me_core::process::rss_kb;
 
 /// How many results a case asks for. Wider than anyone would read, so the scorecard
 /// can distinguish "not found" from "found at rank nine".
@@ -499,20 +500,6 @@ fn share<T>(items: &[T], pred: impl Fn(&T) -> bool) -> f64 {
     items.iter().filter(|i| pred(i)).count() as f64 / items.len() as f64
 }
 
-/// Resident set size in KB, from `/proc/self/status`.
-///
-/// Linux only, and `None` elsewhere rather than a fabricated zero. The number
-/// this measurement exists to inform is a Linux box's memory budget, so a platform
-/// that cannot report it should say so rather than report something.
-fn rss_kb() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmRSS:"))
-        .and_then(|v| v.split_whitespace().next())
-        .and_then(|n| n.parse().ok())
-}
-
 // ── The run ─────────────────────────────────────────────────────────────────
 
 pub async fn run(cache_dir: PathBuf) {
@@ -698,8 +685,7 @@ async fn seed_corpus(dir: &std::path::Path) -> Result<Database, String> {
     let db = omni_me_core::db::connect(path.to_str().ok_or("non-utf8 scratch path")?)
         .await
         .map_err(|e| e.to_string())?;
-    NotesProjection
-        .init_schema(&db)
+    omni_me_core::events::init_with_search(&NotesProjection, &db)
         .await
         .map_err(|e| e.to_string())?;
 

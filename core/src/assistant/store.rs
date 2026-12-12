@@ -278,6 +278,22 @@ pub async fn citation_titles(
     }
     let mut out = std::collections::HashMap::new();
     for (kind, ids) in by_kind {
+        // People are not catalogued (ruling 107), so a person chip is named here.
+        if kind == "person" {
+            if !config.enabled(crate::config::Feature::People) {
+                continue;
+            }
+            for id in ids {
+                match crate::people::records::person(db, &id).await {
+                    Ok(Some(p)) => {
+                        out.insert((kind.to_string(), id), p.name);
+                    }
+                    Ok(None) => {}
+                    Err(e) => tracing::warn!(error = %e, "person citation left unnamed"),
+                }
+            }
+            continue;
+        }
         let Some(entry) = super::catalog::lookup(config, kind) else {
             continue;
         };
@@ -779,18 +795,30 @@ mod tests {
     use super::*;
     use crate::assistant::catalog::ALL_ENTRIES;
     use crate::events::{
-        BeliefsProjection, BudgetProjection, DocumentsProjection, NotesProjection, Projection,
+        BeliefsProjection, BudgetProjection, DocumentsProjection, NotesProjection,
         RoutinesProjection, TasksProjection,
     };
 
     async fn test_db() -> Database {
         let db = crate::db::test_db().await;
-        NotesProjection.init_schema(&db).await.unwrap();
-        RoutinesProjection.init_schema(&db).await.unwrap();
-        DocumentsProjection.init_schema(&db).await.unwrap();
-        BudgetProjection.init_schema(&db).await.unwrap();
-        BeliefsProjection.init_schema(&db).await.unwrap();
-        TasksProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&NotesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&RoutinesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&DocumentsProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&BudgetProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&BeliefsProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&TasksProjection, &db)
+            .await
+            .unwrap();
         db
     }
 

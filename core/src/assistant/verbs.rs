@@ -427,6 +427,25 @@ async fn propose(db: &Database, config: &ResolvedConfig, args: &Value) -> Value 
             Err(refusal) => return refusal,
         }
     }
+    // Ruling 112 (RULINGS.md): a plan the day cannot hold goes back to the model, never to him.
+    let mut fit = None;
+    if action.name == crate::planning::plan::PLAN_SET {
+        match crate::planning::plan::check_proposal(db, config, &validated, chrono::Utc::now())
+            .await
+        {
+            Ok(checked) => {
+                warning = checked.over.clone();
+                fit = Some(checked.fit);
+            }
+            Err(why) => return json!({ "error": why }),
+        }
+    }
+    // Ruling 128 (RULINGS.md): a fact cites a line the record really holds.
+    if action.name == crate::people::assistant::PERSON_FACT
+        && let Err(why) = crate::people::assistant::check_fact(db, &validated).await
+    {
+        return json!({ "error": why });
+    }
     // Ruling 8 (RULINGS.md) covers moving an entry's date as much as recording one.
     if action.name == "transaction.update"
         && let Some(date) = validated.get("date").and_then(Value::as_str)
@@ -448,6 +467,9 @@ async fn propose(db: &Database, config: &ResolvedConfig, args: &Value) -> Value 
     if let Some(w) = warning {
         // The loop puts this on the card; the model is told so it can say why.
         out["warning"] = json!(w);
+    }
+    if let Some(f) = fit {
+        out["fit"] = json!({ "planned_min": f.planned_min, "free_min": f.free_min });
     }
     out
 }
@@ -628,11 +650,21 @@ mod tests {
 
     async fn test_db() -> Database {
         let db = crate::db::test_db().await;
-        NotesProjection.init_schema(&db).await.unwrap();
-        RoutinesProjection.init_schema(&db).await.unwrap();
-        DocumentsProjection.init_schema(&db).await.unwrap();
-        BudgetProjection.init_schema(&db).await.unwrap();
-        TasksProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&NotesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&RoutinesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&DocumentsProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&BudgetProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&TasksProjection, &db)
+            .await
+            .unwrap();
         db
     }
 

@@ -1,7 +1,7 @@
 name: Demo build
 
 # One page of the mock app, built for release, measured, and checked for anything
-# real baked in (tasks.md [0084]). Prints its findings to the job summary and
+# real baked in. Prints its findings to the job summary and
 # uploads nothing.
 #
 # Runs only on a runner: a release build with `mock` lands in the RELEASE output

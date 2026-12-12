@@ -24,9 +24,10 @@ if [[ -z "${OMNI_SERVER_URL:-}" ]]; then
   exit 0
 fi
 BASE="${OMNI_SERVER_URL%/}"
-AUTH=()
+# The token reaches curl on stdin, never argv, where any local user could read it.
+CURL_CONFIG=""
 if [[ -n "${OMNI_SERVER_TOKEN:-}" ]]; then
-  AUTH=(-H "Authorization: Bearer ${OMNI_SERVER_TOKEN}")
+  CURL_CONFIG="header = \"Authorization: Bearer ${OMNI_SERVER_TOKEN}\""
 fi
 
 TMP="$(mktemp)"
@@ -34,14 +35,14 @@ trap 'rm -f "$TMP"' EXIT
 
 case "$CMD" in
   push)
-    STATUS="$(curl -sS --max-time 5 -o "$TMP" -w '%{http_code}' "${AUTH[@]}" \
+    STATUS="$(curl -sS --max-time 5 -o "$TMP" -w '%{http_code}' --config - \
       -H 'Content-Type: text/plain' --data-binary "@${ARG}" "${BASE}/tasks/hub_index" \
-      2>/dev/null || true)"
+      <<<"$CURL_CONFIG" 2>/dev/null || true)"
     ;;
   taken-over)
-    STATUS="$(curl -sS --max-time 2 -o "$TMP" -w '%{http_code}' "${AUTH[@]}" \
+    STATUS="$(curl -sS --max-time 2 -o "$TMP" -w '%{http_code}' --config - \
       --get --data-urlencode "project=${ARG}" "${BASE}/tasks/taken_over" \
-      2>/dev/null || true)"
+      <<<"$CURL_CONFIG" 2>/dev/null || true)"
     ;;
   *)
     echo "task-hub: unknown command $CMD" >&2

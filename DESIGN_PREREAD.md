@@ -2,7 +2,7 @@
 
 **Status 2026-11-12: Part 1 is ruled, and Part 2 is partly ruled.** The rulings are in
 `project.md` § Notifications and § Agent framework. Part 2's decisions 2–5 wait for the
-architecture study (`tasks.md` [0076], then [0078]). The text below is the pre-read as written.
+architecture study. The text below is the pre-read as written.
 
 For one design session, ruled 2026-11-09: **(1) notification criticality, finance first,
 then (2) an agent framework for the app.** Nothing here is decided. It is an inventory of
@@ -58,7 +58,7 @@ you to stop reading it, which is exactly the tune-out you named.
 
 Things that would count as critical but don't exist yet: an unexpected large charge, a
 charge from an unknown merchant, a balance that no longer matches a statement (the
-"statements as the source-of-truth health check" item already in `tasks.md`), and money due
+"statements as the source-of-truth health check" item already planned), and money due
 with a penalty date (rent, tuition).
 
 ### A model to start from (my proposal)

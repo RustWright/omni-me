@@ -624,7 +624,7 @@ fn NoteEditor(note_id: Option<String>, on_back: EventHandler<()>) -> Element {
                 Ok(()) => {
                     last_saved_content.set(snapshot.clone());
                     if *content.peek() == snapshot {
-                        bridge::js_mark_editor_clean();
+                        let _ = bridge::js_mark_editor_clean();
                     }
                 }
                 Err(e) => {
@@ -682,8 +682,8 @@ fn NoteEditor(note_id: Option<String>, on_back: EventHandler<()>) -> Element {
                 apply_raw_note(props, body, initial_content, &raw);
                 content.set(raw.clone());
                 let editor_body = body.peek().clone();
-                bridge::js_set_editor_content(&editor_body);
-                bridge::js_mark_editor_clean();
+                let _ = bridge::js_set_editor_content(&editor_body);
+                let _ = bridge::js_mark_editor_clean();
             });
         });
     }
@@ -756,7 +756,7 @@ fn NoteEditor(note_id: Option<String>, on_back: EventHandler<()>) -> Element {
                                     last_saved_content.set(body.clone());
                                     save_status.set(Some("Saved".into()));
                                     if *content.peek() == body {
-                                        bridge::js_mark_editor_clean();
+                                        let _ = bridge::js_mark_editor_clean();
                                     }
                                 }
                                 Err(e) => {

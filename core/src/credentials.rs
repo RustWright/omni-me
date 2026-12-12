@@ -173,6 +173,11 @@ pub struct LlmProviderConfig {
     /// (`docs/src/assistant.md`).
     #[serde(default)]
     pub allow_closed_weights: bool,
+    /// He checked this endpoint's provider retains nothing. Without it the seat is refused on every
+    /// path, ruling 139 (RULINGS.md). Off by default; a role naming its own endpoint drops it
+    /// unless it says so too.
+    #[serde(default)]
+    pub zero_retention: bool,
 
     // --- Sampling (`docs/src/assistant.md` § How each seat is sampled) ---
     //
@@ -278,6 +283,8 @@ pub struct LlmRoleOverride {
     pub vision: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_closed_weights: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero_retention: Option<bool>,
     // Sampling, per seat. A role that names one of these keeps inheriting the
     // other two — resolved parameter by parameter, so `[llm.reader] seed = 7`
     // does not silently drop role C's temperature.
@@ -320,6 +327,7 @@ impl LlmProviderConfig {
             api_key: self.api_key.clone(),
             vision: self.vision,
             allow_closed_weights: self.allow_closed_weights,
+            zero_retention: self.zero_retention,
             temperature: self.temperature,
             top_p: self.top_p,
             seed: self.seed,
@@ -349,6 +357,12 @@ impl LlmProviderConfig {
         }
         if let Some(v) = o.allow_closed_weights {
             out.allow_closed_weights = v;
+        }
+        // An attestation covers the endpoint he checked: a seat moved elsewhere loses it.
+        match o.zero_retention {
+            Some(v) => out.zero_retention = v,
+            None if o.base_url.is_some() || o.provider.is_some() => out.zero_retention = false,
+            None => {}
         }
         if o.temperature.is_some() {
             out.temperature = o.temperature;
@@ -628,6 +642,40 @@ mod tests {
         // Inherited, not restated.
         assert_eq!(role.base_url.as_deref(), Some("https://example.test/v1"));
         assert_eq!(role.api_key.as_deref(), Some("k"));
+    }
+
+    #[test]
+    fn zero_retention_follows_the_endpoint_he_checked() {
+        let creds: Credentials = toml::from_str(
+            "[llm]\nprovider = \"openai_compatible\"\nbase_url = \"https://checked.test/v1\"\n\
+             zero_retention = true\n\n\
+             [llm.interactive]\nmodel = \"fast\"\n\n\
+             [llm.batch]\nbase_url = \"https://elsewhere.test/v1\"\n\n\
+             [llm.structurer]\nbase_url = \"https://also-checked.test/v1\"\nzero_retention = true\n",
+        )
+        .unwrap();
+        let llm = creds.llm.unwrap();
+        assert!(
+            llm.for_role(LlmRole::Interactive).zero_retention,
+            "same endpoint"
+        );
+        assert!(
+            !llm.for_role(LlmRole::Batch).zero_retention,
+            "moved off, unchecked"
+        );
+        assert!(
+            llm.for_role(LlmRole::Structurer).zero_retention,
+            "moved, and said so"
+        );
+        let unset: Credentials =
+            toml::from_str("[llm]\nprovider = \"openai_compatible\"\n").unwrap();
+        assert!(
+            !unset
+                .llm
+                .unwrap()
+                .for_role(LlmRole::Interactive)
+                .zero_retention
+        );
     }
 
     #[test]

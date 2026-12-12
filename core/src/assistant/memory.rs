@@ -166,7 +166,9 @@ mod tests {
 
     async fn test_db() -> Database {
         let db = crate::db::test_db().await;
-        BeliefsProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&BeliefsProjection, &db)
+            .await
+            .unwrap();
         db
     }
 

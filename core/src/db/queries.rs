@@ -129,6 +129,10 @@ pub struct CompletionRow {
     pub completed_at: String,
     pub skipped: bool,
     pub reason: Option<String>,
+    /// Ticked from a journal line, not by hand (ruling 127).
+    pub inferred: Option<bool>,
+    /// That line, `HH:MM text`.
+    pub source_line: Option<String>,
 }
 
 /// A pending auto-import batch awaiting user review. Mirrors the projection
@@ -200,16 +204,14 @@ pub async fn list_journal_entries(
     offset: u32,
 ) -> Result<Vec<JournalEntryRow>, DbError> {
     let mut resp = db
-        .query(
+        .query(format!(
             "SELECT meta::id(id) AS id, journal_id, date, raw_text, tags, summary,
                     closed, complete, legacy_properties,
                     <string> created_at AS created_at, <string> updated_at AS updated_at
              FROM journal_entries
              ORDER BY date DESC
-             LIMIT $limit START $offset",
-        )
-        .bind(("limit", limit))
-        .bind(("offset", offset))
+             LIMIT {limit} START {offset}"
+        ))
         .await?;
 
     let rows: Vec<JournalEntryRow> = resp.take(0)?;
@@ -272,15 +274,13 @@ pub async fn list_generic_notes(
     offset: u32,
 ) -> Result<Vec<GenericNoteRow>, DbError> {
     let mut resp = db
-        .query(
+        .query(format!(
             "SELECT meta::id(id) AS id, title, raw_text, tags, summary, legacy_properties,
                     <string> created_at AS created_at, <string> updated_at AS updated_at
              FROM generic_notes
              ORDER BY updated_at DESC
-             LIMIT $limit START $offset",
-        )
-        .bind(("limit", limit))
-        .bind(("offset", offset))
+             LIMIT {limit} START {offset}"
+        ))
         .await?;
 
     let rows: Vec<GenericNoteRow> = resp.take(0)?;
@@ -370,7 +370,7 @@ pub async fn get_completions_for_date(
     let mut resp = db
         .query(
             "SELECT meta::id(id) AS id, item_id, group_id, date,
-                    <string> completed_at AS completed_at, skipped, reason
+                    <string> completed_at AS completed_at, skipped, reason, inferred, source_line
              FROM routine_completions
              WHERE group_id = $group_id AND date = $date
              ORDER BY completed_at ASC",
@@ -398,7 +398,7 @@ pub async fn get_completion_history(
     let mut resp = db
         .query(
             "SELECT meta::id(id) AS id, item_id, group_id, date,
-                    <string> completed_at AS completed_at, skipped, reason
+                    <string> completed_at AS completed_at, skipped, reason, inferred, source_line
              FROM routine_completions
              WHERE group_id = $group_id AND date >= $cutoff
              ORDER BY date ASC, completed_at ASC",
@@ -647,13 +647,10 @@ pub async fn list_transactions(
         "SELECT {TXN_FIELDS} FROM transactions
          WHERE {where_sql}
          ORDER BY date DESC, created_at DESC
-         LIMIT $limit START $offset"
+         LIMIT {limit} START {offset}"
     );
 
-    let mut query = db
-        .query(q.as_str())
-        .bind(("limit", limit as i64))
-        .bind(("offset", offset as i64));
+    let mut query = db.query(q.as_str());
     if let Some(v) = filter.date_from {
         query = query.bind(("date_from", v));
     }
@@ -908,9 +905,9 @@ pub async fn list_settled_transactions(
            AND superseded_by IS NONE
            AND array::any(postings, |$p| $p.account = 'Unmatched') = false
          ORDER BY date DESC
-         LIMIT $limit"
+         LIMIT {limit}"
     );
-    let mut resp = db.query(q.as_str()).bind(("limit", limit)).await?;
+    let mut resp = db.query(q.as_str()).await?;
     let rows: Vec<TransactionRow> = resp.take(0)?;
     Ok(rows)
 }
@@ -967,17 +964,15 @@ pub async fn list_feedback(
             let mut resp = db
                 .query(format!(
                     "{base} AND timestamp > type::datetime($since)
-                     ORDER BY sort_ts DESC LIMIT $limit"
+                     ORDER BY sort_ts DESC LIMIT {limit}"
                 ))
                 .bind(("since", s.to_string()))
-                .bind(("limit", limit))
                 .await?;
             resp.take(0)?
         }
         None => {
             let mut resp = db
-                .query(format!("{base} ORDER BY sort_ts DESC LIMIT $limit"))
-                .bind(("limit", limit))
+                .query(format!("{base} ORDER BY sort_ts DESC LIMIT {limit}"))
                 .await?;
             resp.take(0)?
         }
@@ -1131,7 +1126,7 @@ pub async fn list_documents(
                 (fields[WHERE verified = false AND key != 'tags' AND value != ''] ?? []) != [])
            AND {NOT_PURGED}
          ORDER BY archived_at DESC
-         LIMIT $limit START $offset"
+         LIMIT {limit} START {offset}"
     );
     let mut resp = db
         .query(sql)
@@ -1142,8 +1137,6 @@ pub async fn list_documents(
         // filter that did not would miss every document it should find.
         .bind(("tag", tag.trim().to_lowercase()))
         .bind(("unverified", unverified_only))
-        .bind(("limit", limit))
-        .bind(("offset", offset))
         .await?;
 
     let rows: Vec<DocumentRow> = resp.take(0)?;
@@ -1418,15 +1411,13 @@ pub async fn documents_archived_before(
          WHERE {OLDER_THAN_CUTOFF} AND {NOT_PURGED}
            AND (tags ?? []) CONTAINSANY $tags
          ORDER BY archived_at ASC, document_id ASC
-         LIMIT $limit START $offset"
+         LIMIT {limit} START {offset}"
     );
     let mut resp = db
         .query(sql)
         .bind(("cutoff", boundary.to_string()))
         .bind(("cutoff_day", cutoff_day(boundary)))
         .bind(("tags", any_of_tags.to_vec()))
-        .bind(("limit", limit))
-        .bind(("offset", offset))
         .await?;
     Ok(resp.take(0)?)
 }
@@ -1449,7 +1440,7 @@ pub async fn documents_awaiting_fields(
            AND (mime_type ?? '') IN $mimes AND document_id NOT IN $held
            AND {NOT_PURGED}
          ORDER BY archived_at DESC
-         LIMIT $limit"
+         LIMIT {limit}"
     );
     let mut resp = db
         .query(sql)
@@ -1457,7 +1448,6 @@ pub async fn documents_awaiting_fields(
             "mimes",
             mimes.iter().map(|m| m.to_string()).collect::<Vec<_>>(),
         ))
-        .bind(("limit", limit))
         .bind(("held", held.to_vec()))
         .await?;
 
@@ -1542,7 +1532,7 @@ pub async fn documents_awaiting_text(
            AND document_id NOT IN $held
            AND {NOT_PURGED}
          ORDER BY archived_at DESC
-         LIMIT $limit"
+         LIMIT {limit}"
     );
     let mut resp = db
         .query(sql)
@@ -1550,7 +1540,6 @@ pub async fn documents_awaiting_text(
             "mimes",
             mimes.iter().map(|m| m.to_string()).collect::<Vec<_>>(),
         ))
-        .bind(("limit", limit))
         .bind(("held", held.to_vec()))
         .await?;
 
@@ -1613,7 +1602,9 @@ mod tests {
     /// a row shape shows up here instead of only in production.
     async fn txn_db() -> Database {
         let db = crate::db::test_db().await;
-        BudgetProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&BudgetProjection, &db)
+            .await
+            .unwrap();
         db
     }
 
@@ -1648,8 +1639,7 @@ mod tests {
 
     async fn doc_db() -> Database {
         let db = crate::db::test_db().await;
-        crate::events::DocumentsProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::DocumentsProjection, &db)
             .await
             .unwrap();
         db

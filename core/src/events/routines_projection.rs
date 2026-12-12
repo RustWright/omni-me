@@ -4,7 +4,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
-use super::projection::Projection;
+use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 
 /// Projection over routine events.
@@ -37,8 +37,6 @@ impl Projection for RoutinesProjection {
              DEFINE FIELD IF NOT EXISTS removed ON routine_groups TYPE bool;
              DEFINE FIELD IF NOT EXISTS created_at ON routine_groups TYPE datetime;
              DEFINE FIELD IF NOT EXISTS updated_at ON routine_groups TYPE datetime;
-             DEFINE INDEX IF NOT EXISTS idx_routine_group_name_fts ON routine_groups
-                 FIELDS name FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
 
              DEFINE TABLE IF NOT EXISTS routine_items SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS group_id ON routine_items TYPE string;
@@ -61,6 +59,15 @@ impl Projection for RoutinesProjection {
         .check()?;
 
         Ok(())
+    }
+
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[SearchIndex {
+            table: "routine_groups",
+            name: "idx_routine_group_name_fts",
+            field: "name",
+            ledger: false,
+        }]
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {

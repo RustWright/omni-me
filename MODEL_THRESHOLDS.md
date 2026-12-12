@@ -31,8 +31,7 @@ is a **pre-registration** — what would make a model win, written before any mo
 history can prove it was not tuned afterwards. ⛔ Editing a threshold after the run it governs is
 an amendment: say so in the line, with the date and the reason.
 
-The rule this exists to enforce is already in `tasks.md` § ▶ RUNBOOK Stage 3 and in
-`docs/src/assistant.md`: **a seat whose instrument saturated is published unmeasured.** A tie is
+The rule this exists to enforce is already in `docs/src/assistant.md`: **a seat whose instrument saturated is published unmeasured.** A tie is
 never broken by preference. If every candidate clears every gate and they cannot be separated,
 the instrument has failed and the seat stays empty until it is fixed.
 
@@ -83,7 +82,7 @@ newer model appears, so the next round starts from evidence rather than from the
 
 ⛔ **Research before the next comparison, not during it** (user, 2026-09-16): what architectures or
 serving changes would move these numbers — speculative decoding, prompt caching, a warm tier — so
-the next slate tests *hypotheses* rather than re-measuring the same catalogue. Filed in `tasks.md`.
+the next slate tests *hypotheses* rather than re-measuring the same catalogue.
 
 ⚠️ **One row's numbers describe nothing:** `llama-4-maverick` @ base errored **11 of 14** calls.
 ⛔ Not a capability finding.
@@ -332,7 +331,7 @@ measured, and `list` / `read` / `list_types` / `describe_type` have no ranking i
 What the 2026-09-10 run does settle and keeps: the ordering between keyword, fused and reranked
 arms on note/journal text, and the memory budget that ordering must fit. ⚠️ Carry the
 lexical/semantic split and its enforcing test into any extension — the gap is coverage, not
-method. `MODEL_BENCH.md` Part 5; work filed in `tasks.md`.
+method. `MODEL_BENCH.md` Part 5.
 
 ⚠️ Still true that it needs **no endpoint, credentials or tokens** — it is local and free, which
 is why extending it is cheap relative to every other seat in this file.
@@ -341,7 +340,7 @@ is why extending it is cheap relative to every other seat in this file.
 
 📊 **2026-10-05 slate, ruled by him 2026-10-07:** after R21's prompt fix recall saturates (24/24 for
 every gate survivor), and `gemma-4-26B-A4B-it` (3 fabrications) beats the seated 31B (6) outside
-the floor. Switched on DEV only; live stays 31B until the release decides. `tasks.md` item 8.
+the floor. Switched on DEV only; live stays 31B until the release decides.
 
 **Decided by falling through the tie rather than breaking it** (user, 2026-09-16). The
 pre-registered floor says a one-or-two-fabrication gap **is not a difference** — so

@@ -137,6 +137,9 @@ pub struct TurnRecord {
     /// True when the call came back as an error: a `list` that failed looked at
     /// nothing, whatever it asked for.
     pub failed: bool,
+    /// Records the call put in front of the model that its arguments do not name: the people a
+    /// `person` lookup by name returned. `read` names its record in its arguments.
+    pub read: Vec<(String, String)>,
     pub usage: Usage,
     pub latency: Duration,
 }
@@ -211,6 +214,15 @@ pub struct Session<'a> {
     /// Route each request to a specialist first. Off by default: it costs one
     /// model call, and scripted test clients answer only the loop's own calls.
     specialists: bool,
+    /// A specialist chosen by the caller, skipping the router: a scheduled job that is
+    /// always about one domain (the morning plan, ruling 112).
+    fixed: Option<super::specialist::Specialist>,
+    /// Read the calendar fresh before a planning brief (ruling 113). Without one the brief reads
+    /// what is recorded.
+    calendar: Option<&'a dyn crate::calendar::sync::Refresh>,
+    /// Offer the `person` verb: only a zero-retention seat may read other people's records
+    /// (ruling 107). Off unless the caller says its seat qualifies.
+    people: bool,
 }
 
 impl<'a> Session<'a> {
@@ -240,7 +252,34 @@ impl<'a> Session<'a> {
             enable_thinking: None,
             retrievers: Retrievers::default(),
             specialists: false,
+            fixed: None,
+            calendar: None,
+            people: false,
         })
+    }
+
+    /// Offer the `person` verb when this seat is attested zero-retention (ruling 107):
+    /// pass the seat's `LlmProviderConfig::zero_retention`, never a constant.
+    pub fn with_people(mut self, zero_retention: bool) -> Self {
+        self.people = zero_retention && self.config.enabled(Feature::People);
+        self
+    }
+
+    /// The verbs this session offers: the six, and `person` on a qualifying seat.
+    fn offered(&self) -> Vec<crate::llm::ToolDef> {
+        let mut tools = verbs::tools();
+        if self.people {
+            tools.push(crate::people::assistant::tool());
+        }
+        tools
+    }
+
+    pub fn with_calendar_refresh(
+        mut self,
+        calendar: &'a dyn crate::calendar::sync::Refresh,
+    ) -> Self {
+        self.calendar = Some(calendar);
+        self
     }
 
     /// Give `search` a meaning-based retriever alongside keyword matching.
@@ -262,6 +301,12 @@ impl<'a> Session<'a> {
     /// Route each request to a specialist. See `specialist`.
     pub fn with_specialists(mut self) -> Self {
         self.specialists = true;
+        self
+    }
+
+    /// Answer as `specialist`, without routing.
+    pub fn with_specialist(mut self, specialist: super::specialist::Specialist) -> Self {
+        self.fixed = Some(specialist);
         self
     }
 
@@ -316,12 +361,28 @@ impl<'a> Session<'a> {
         // The brief before the date: the provider caches the longest unchanged
         // prefix, and the date line changes every minute while a 44 KB brief
         // does not.
-        let system = if self.specialists {
-            let who = super::specialist::route(self.llm, self.config, history, question).await;
-            tracing::info!(specialist = ?who, "routed");
-            format!("{system}{}", super::specialist::brief(self.db, who).await)
-        } else {
-            system
+        let who = match self.fixed {
+            Some(who) => Some(who),
+            None if self.specialists => {
+                Some(super::specialist::route(self.llm, self.config, history, question).await)
+            }
+            None => None,
+        };
+        let system = match who {
+            Some(who) => {
+                tracing::info!(specialist = ?who, fixed = self.fixed.is_some(), "routed");
+                if who == super::specialist::Specialist::Planning
+                    && let Some(calendar) = self.calendar
+                    && let Err(e) = calendar.refresh().await
+                {
+                    // The server records a failed read itself; the brief says the calendar is
+                    // stale once that record has synced.
+                    tracing::warn!(error = %e, "calendar refresh before planning failed");
+                }
+                let brief = super::specialist::brief(self.db, self.config, who).await;
+                format!("{system}{brief}")
+            }
+            None => system,
         };
         let system = format!("{system}{}", today_line(self.config, chrono::Utc::now()));
         let mut messages = vec![ChatMessage::System(system)];
@@ -377,7 +438,7 @@ impl<'a> Session<'a> {
                         .collect(),
                 );
             } else {
-                request = request.with_tools(verbs::tools());
+                request = request.with_tools(self.offered());
             }
             if let Some(t) = self.enable_thinking {
                 request = request.with_thinking(t);
@@ -439,6 +500,7 @@ impl<'a> Session<'a> {
                     repeated: false,
                     refused: false,
                     failed: false,
+                    read: Vec::new(),
                     usage: reply.usage,
                     latency: reply.latency,
                 });
@@ -509,7 +571,7 @@ impl<'a> Session<'a> {
                         })
                     });
 
-                let result = if repeated {
+                let mut result = if repeated {
                     // Said plainly rather than silently re-serving identical rows.
                     // Handing back the same answer teaches nothing; naming the
                     // repetition is what redirects it.
@@ -521,6 +583,23 @@ impl<'a> Session<'a> {
                     // Not added to `seen`: the same proposal after looking is the
                     // retry this asks for, not a repeat.
                     json!({ "error": why })
+                } else if !self.people
+                    && call.name == verbs::PROPOSE
+                    && call.arguments["action"].as_str()
+                        == Some(crate::people::assistant::PERSON_FACT)
+                {
+                    // Ruling 107: proposing a fact is a second route to people, so it is gated
+                    // with the verb, and refused as if it did not exist.
+                    seen.push(signature);
+                    json!({ "error": format!("no action `{}`", crate::people::assistant::PERSON_FACT) })
+                } else if call.name == crate::people::assistant::PERSON_VERB {
+                    seen.push(signature);
+                    if self.people {
+                        crate::people::assistant::lookup(self.db, &call.arguments).await
+                    } else {
+                        // Unoffered here, so it does not exist: the seat may not read people.
+                        json!({ "error": format!("no such tool `{}`", call.name) })
+                    }
                 } else {
                     seen.push(signature);
                     verbs::dispatch_with(
@@ -538,8 +617,33 @@ impl<'a> Session<'a> {
                 // refusal (`ledger_grounding`) would still reach the inbox.
                 let refused = refusal.is_some()
                     || (call.name == verbs::PROPOSE && result.get("error").is_some());
+                // A refused `propose` lists the actions; a seat without people must not see the
+                // fact action there either (ruling 107).
+                if !self.people
+                    && let Some(names) = result.get_mut("available").and_then(Value::as_array_mut)
+                {
+                    names.retain(|n| *n != crate::people::assistant::PERSON_FACT);
+                }
+                // The answer event keeps verb names only, so this is the one record of why.
+                if let Some(error) = result.get("error") {
+                    let action = call.arguments["action"].as_str();
+                    tracing::info!(verb = %call.name, ?action, %error, "tool call refused");
+                }
                 // A grounding warning rides on the card, in the one line it shows
                 // beside the change: the rationale the proposal is filed with.
+                // Whom a person lookup showed the model, so the answer can cite them (ruling 119).
+                let read: Vec<(String, String)> =
+                    if call.name == crate::people::assistant::PERSON_VERB {
+                        result["people"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|p| p["id"].as_str())
+                            .map(|id| ("person".to_string(), id.to_string()))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                 let mut arguments = call.arguments.clone();
                 if let (Some(warning), Some(rationale)) = (
                     result["warning"].as_str(),
@@ -553,6 +657,7 @@ impl<'a> Session<'a> {
                     repeated,
                     refused,
                     failed: result.get("error").is_some(),
+                    read,
                     usage: reply.usage,
                     latency: reply.latency,
                 });
@@ -603,6 +708,7 @@ impl<'a> Session<'a> {
                         repeated: false,
                         refused: false,
                         failed: false,
+                        read: Vec::new(),
                         usage: reply.usage,
                         latency: reply.latency,
                     });
@@ -799,7 +905,7 @@ fn cap(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::{NotesProjection, Projection, RoutinesProjection};
+    use crate::events::{NotesProjection, RoutinesProjection};
     use crate::llm::chat::ChatResponse;
     use crate::llm::{LlmResponse, ToolCall, ToolDef};
     use async_trait::async_trait;
@@ -888,8 +994,12 @@ mod tests {
 
     async fn test_db() -> Database {
         let db = crate::db::test_db().await;
-        NotesProjection.init_schema(&db).await.unwrap();
-        RoutinesProjection.init_schema(&db).await.unwrap();
+        crate::events::init_with_search(&NotesProjection, &db)
+            .await
+            .unwrap();
+        crate::events::init_with_search(&RoutinesProjection, &db)
+            .await
+            .unwrap();
         db
     }
 
@@ -920,8 +1030,7 @@ mod tests {
     #[tokio::test]
     async fn a_ledger_refusal_is_recorded_as_refused() {
         let db = test_db().await;
-        crate::events::BudgetProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::BudgetProjection, &db)
             .await
             .unwrap();
         db.query(
@@ -1637,6 +1746,85 @@ mod tests {
             "a schema-constrained request must not also offer a tool channel"
         );
         assert!(seen[0].response_schema.is_some());
+    }
+
+    /// Ruling 107: other people's records reach only a seat attested zero-retention.
+    #[tokio::test]
+    async fn only_a_zero_retention_seat_is_offered_the_person_verb() {
+        let db = test_db().await;
+        let cfg = config();
+        let offered = |seen: &[ChatRequest]| seen[0].tools.iter().any(|t| t.name == "person");
+
+        let llm = ScriptedLlm::new(vec![prose_turn("hi")]);
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        assert!(!offered(&llm.seen.lock().unwrap()), "off by default");
+
+        let llm = ScriptedLlm::new(vec![prose_turn("hi")]);
+        let _ = Session::new(&db, &cfg, &llm)
+            .unwrap()
+            .with_people(true)
+            .ask("q")
+            .await;
+        assert!(offered(&llm.seen.lock().unwrap()));
+
+        // Called anyway on a seat that was not offered it: refused, nothing read.
+        let llm = ScriptedLlm::new(vec![
+            tool_turn("1", "person", json!({ "name": "Sarah" })),
+            prose_turn("done"),
+        ]);
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        assert!(
+            format!("{:?}", llm.seen.lock().unwrap()[1].messages).contains("no such tool `person`")
+        );
+
+        // Nor can it propose a fact through the generic verb.
+        let llm = ScriptedLlm::new(vec![
+            tool_turn(
+                "1",
+                "propose",
+                json!({ "action": "person.fact", "rationale": "r", "args": { "person_id": "so" } }),
+            ),
+            prose_turn("done"),
+        ]);
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        assert!(
+            format!("{:?}", llm.seen.lock().unwrap()[1].messages)
+                .contains("no action `person.fact`")
+        );
+
+        // Nor does a mistyped action's list of the real ones name it; on a people seat it does.
+        fn first_result(llm: &ScriptedLlm) -> String {
+            llm.seen.lock().unwrap()[1]
+                .messages
+                .iter()
+                .find_map(|m| match m {
+                    ChatMessage::ToolResult { content, .. } => Some(content.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        }
+        let mistyped = || {
+            ScriptedLlm::new(vec![
+                tool_turn(
+                    "1",
+                    "propose",
+                    json!({ "action": "add_fact", "rationale": "r", "args": {} }),
+                ),
+                prose_turn("done"),
+            ])
+        };
+        let llm = mistyped();
+        let _ = Session::new(&db, &cfg, &llm).unwrap().ask("q").await;
+        let listed = first_result(&llm);
+        assert!(listed.contains("no action `add_fact`"));
+        assert!(!listed.contains(crate::people::assistant::PERSON_FACT));
+        let llm = mistyped();
+        let _ = Session::new(&db, &cfg, &llm)
+            .unwrap()
+            .with_people(true)
+            .ask("q")
+            .await;
+        assert!(first_result(&llm).contains(crate::people::assistant::PERSON_FACT));
     }
 
     #[tokio::test]

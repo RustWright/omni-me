@@ -182,7 +182,7 @@ async fn archive_handler(
 
     // Append then project. Note this path is NOT feature-gated: the server resolves
     // no `ResolvedConfig`, so `EventWriter`'s guard has nothing to read here.
-    // Pre-existing and shared with every auto-import source — see `tasks.md`.
+    // Pre-existing and shared with every auto-import source.
     //
     // One batch, not one call per event. The fields event is about the
     // document the archive event creates; appending them separately would let a

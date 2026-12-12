@@ -1,4 +1,5 @@
 mod accelerator;
+mod calendar;
 mod client;
 mod diagnostics;
 mod network;
@@ -8,9 +9,11 @@ mod retry;
 mod status;
 
 pub use accelerator::wire as wire_accelerator;
+pub use calendar::ServerCalendar;
 pub use client::{
-    PullOutcome, PullRequest, PullResponse, PushOutcome, PushRequest, PushResponse, SyncClient,
-    SyncError, SyncResult,
+    EventsRequest, EventsResponse, IdsRequest, IdsResponse, LogPosition, PullOutcome, PullRequest,
+    PullResponse, PushOutcome, PushRequest, PushResponse, ReconcileOutcome, SyncClient, SyncError,
+    SyncResult,
 };
 pub use diagnostics::{DeviceIdAudit, audit_device_ids};
 pub use network::{

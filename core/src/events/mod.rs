@@ -5,6 +5,8 @@ mod budget_projection;
 mod config_projection;
 mod documents_projection;
 mod notes_projection;
+mod people_projection;
+mod planning_projection;
 mod projection;
 mod record_type_projection;
 pub mod registry;
@@ -22,13 +24,19 @@ pub use budget_projection::BudgetProjection;
 pub use config_projection::{ConfigProjection, load_persisted, load_shared};
 pub use documents_projection::DocumentsProjection;
 pub use notes_projection::NotesProjection;
-pub use projection::{Projection, ProjectionRunner};
+pub use people_projection::PeopleProjection;
+pub use planning_projection::PlanningProjection;
+pub(crate) use planning_projection::{BLOCK_TIMER_COLUMNS, BlockTimerRow};
+pub use projection::{
+    Projection, ProjectionRunner, SearchIndex, SearchIndexes, apply_search_indexes,
+    init_with_search,
+};
 pub use record_type_projection::{
     RecordTypeProjection, journal_record_type, load_record_type, seed_journal_record_type,
 };
 pub use retention_projection::RetentionProjection;
 pub use routines_projection::RoutinesProjection;
 pub use store::{Event, EventError, EventStore, NewEvent, SurrealEventStore};
-pub use tasks_projection::{TasksProjection, TimerState};
+pub use tasks_projection::{TasksProjection, TimerState, TimerStep};
 pub use types::*;
 pub use writer::{EventWriter, WriteError, feature_off_message};

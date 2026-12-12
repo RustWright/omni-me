@@ -14,6 +14,7 @@ mod reading_bench;
 mod responder;
 mod retrieval_bench;
 mod review_bench;
+mod ritual_bench;
 mod structuring_bench;
 mod transcription_bench;
 
@@ -83,6 +84,9 @@ const LLM_MIN_INTERVAL_ENV: &str = "OMNI_AGENT_LLM_MIN_INTERVAL_MS";
 const LLM_BASE_URL_ENV: &str = "OMNI_AGENT_LLM_BASE_URL";
 const LLM_MODEL_ENV: &str = "OMNI_AGENT_LLM_MODEL";
 const LLM_API_KEY_ENV: &str = "OMNI_AGENT_LLM_API_KEY";
+/// `true` attests that the endpoint the variables above name retains nothing. Without it the
+/// redirected seat is refused, like any unattested seat.
+const LLM_ZERO_RETENTION_ENV: &str = "OMNI_AGENT_LLM_ZERO_RETENTION";
 
 /// Override the assistant's turn budget for one run.
 ///
@@ -215,6 +219,11 @@ struct Args {
     /// Test scaffolding, on the same terms as [`Args::ask`].
     bench_cases: bool,
 
+    /// Compare the seats on the rituals' opening turn. See `ritual_bench`.
+    ///
+    /// Test scaffolding, on the same terms as [`Args::ask`].
+    bench_rituals: bool,
+
     /// Author a question event, then exit — a stand-in for the client.
     ///
     /// Unlike [`Args::ask`], the resident agent answers: two processes, one hub, as a phone and
@@ -241,6 +250,7 @@ fn parse_args() -> Result<Args, String> {
         bench_transcription: false,
         bench_review: false,
         bench_cases: false,
+        bench_rituals: false,
         ask_event: None,
         thread: None,
     };
@@ -257,6 +267,7 @@ fn parse_args() -> Result<Args, String> {
             "--bench-transcription" => args.bench_transcription = true,
             "--bench-review" => args.bench_review = true,
             "--bench-cases" => args.bench_cases = true,
+            "--bench-rituals" => args.bench_rituals = true,
             "--constrained" => args.constrained = true,
             "--reindex" => args.reindex = true,
             "--ask" => {
@@ -348,6 +359,19 @@ fn parse_args() -> Result<Args, String> {
             || args.ask.is_some())
     {
         return Err("--bench-cases is its own run; pick one".to_string());
+    }
+    if args.bench_rituals
+        && (args.bench
+            || args.bench_retrieval
+            || args.bench_extraction
+            || args.bench_structuring
+            || args.bench_reading
+            || args.bench_transcription
+            || args.bench_review
+            || args.bench_cases
+            || args.ask.is_some())
+    {
+        return Err("--bench-rituals is its own run; pick one".to_string());
     }
     // With `--bench` this means the constrained arm only, on purpose: some endpoints have no
     // `tools`. The scorecard says so and reports the tax as not applicable, never silently.
@@ -560,6 +584,9 @@ struct AssistantLlms {
     /// different resolution from the client beside it.
     interactive_sampling: omni_me_core::llm::Sampling,
     batch_sampling: omni_me_core::llm::Sampling,
+    /// Each seat's zero-retention attestation (ruling 107), resolved with its client.
+    interactive_zero_retention: bool,
+    batch_zero_retention: bool,
 }
 
 /// Build both assistant clients from `[llm]` and its per-role overrides.
@@ -573,7 +600,17 @@ fn build_assistant_llms() -> Result<AssistantLlms, String> {
 
     let interactive_sampling = bench_sampling(&creds, &options, LlmRole::Interactive);
     let batch_sampling = bench_sampling(&creds, &options, LlmRole::Batch);
+    let zero_retention = |role| {
+        creds
+            .llm
+            .as_ref()
+            .is_some_and(|l| l.for_role(role).zero_retention)
+    };
+    let interactive_zero_retention = zero_retention(LlmRole::Interactive);
+    let batch_zero_retention = zero_retention(LlmRole::Batch);
     Ok(AssistantLlms {
+        interactive_zero_retention,
+        batch_zero_retention,
         interactive: omni_me_core::llm::build_llm_client(
             &creds,
             options.clone(),
@@ -730,6 +767,9 @@ fn load_credentials() -> Result<omni_me_core::credentials::Credentials, String> 
         llm.reader = None;
         llm.transcriber = None;
         llm.structurer = None;
+        // The redirect is unattested unless the caller attests it too: the file's attestation
+        // covered the endpoint he checked, not this one (ruling 139 (RULINGS.md)).
+        llm.zero_retention = std::env::var(LLM_ZERO_RETENTION_ENV).is_ok_and(|v| v == "true");
         // The model, never the key or the URL — a base URL can carry a key.
         tracing::info!(model = ?llm.model, "LLM endpoint overridden by environment");
     }
@@ -867,7 +907,9 @@ async fn run(args: Args) -> Result<(), String> {
             .collect::<Vec<_>>(),
         "registered projections"
     );
-    let projections = ProjectionRunner::new(db.clone(), registered);
+    // Assistant search reads every full-text index.
+    let projections = ProjectionRunner::new(db.clone(), registered)
+        .with_search_indexes(omni_me_core::events::SearchIndexes::All);
     // `init_all` catches each projection up from its own watermark, so the
     // projections built here replay the log the pull above just landed.
     projections
@@ -943,7 +985,18 @@ async fn run(args: Args) -> Result<(), String> {
     // rather than starting the schedulers. They pull once first: asking about
     // records this device has not seen would answer "not there" for data that
     // exists, which looks like a retrieval failure and is not one.
-    if args.ask.is_some() || args.bench || args.bench_review || args.bench_cases {
+    if args.ask.is_some()
+        || args.bench
+        || args.bench_review
+        || args.bench_cases
+        || args.bench_rituals
+    {
+        // The rituals bench runs real data through both seats, so both are checked.
+        if args.bench_rituals {
+            let (creds, options) = (load_credentials()?, client_options_from_env()?);
+            privacy_preflight(&creds, &options, LlmRole::Interactive, "--bench-rituals")?;
+            privacy_preflight(&creds, &options, LlmRole::Batch, "--bench-rituals")?;
+        }
         // These two run the pulled clone of real data through a seat, like the role C benches.
         if args.bench_cases || args.bench_review {
             let (role, arm) = if args.bench_cases {
@@ -1004,11 +1057,31 @@ async fn run(args: Args) -> Result<(), String> {
                 llm.as_ref(),
                 question,
                 args.constrained,
+                llms.interactive_zero_retention,
                 retrievers,
             )
             .await;
         } else if args.bench_cases {
             case_bench::run(&db, &config, llm.as_ref(), retrievers).await;
+        } else if args.bench_rituals {
+            let arms = [
+                ritual_bench::Arm {
+                    name: "interactive",
+                    llm: llm.as_ref(),
+                    thinking: None,
+                },
+                ritual_bench::Arm {
+                    name: "batch",
+                    llm: llms.batch.as_ref(),
+                    thinking: None,
+                },
+                ritual_bench::Arm {
+                    name: "batch-no-think",
+                    llm: llms.batch.as_ref(),
+                    thinking: Some(false),
+                },
+            ];
+            ritual_bench::run(&db, &config, &arms, retrievers).await;
         } else if args.bench_review {
             review_bench::run(
                 &db,
@@ -1031,6 +1104,7 @@ async fn run(args: Args) -> Result<(), String> {
     // here it would sit in the middle of the ask-to-answer path. See
     // `PULL_INTERVAL_ENV`.
     let pull_interval = Duration::from_millis(env_u64(PULL_INTERVAL_ENV, DEFAULT_PULL_INTERVAL_MS));
+    let calendar_client = sync_client.clone();
     let (pull_scheduler, _pull) = PullScheduler::spawn_with(
         sync_client,
         db.clone(),
@@ -1097,14 +1171,21 @@ async fn run(args: Args) -> Result<(), String> {
         "agent running; answering questions"
     );
 
+    let calendar = sync::ServerCalendar {
+        client: calendar_client,
+        pulls: pull_scheduler.clone(),
+    };
     let responder = responder::Responder {
         db: &db,
         config: &config,
         llm: llms.interactive.as_ref(),
         batch: llms.batch.as_ref(),
+        interactive_zero_retention: llms.interactive_zero_retention,
+        batch_zero_retention: llms.batch_zero_retention,
         writer,
         retrievers,
         horizon,
+        calendar: &calendar,
     };
     // Beside the responder rather than spawned: both borrow the embedder, which
     // lives in this scope. Only the responder ends the agent.

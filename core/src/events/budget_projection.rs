@@ -6,7 +6,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
-use super::projection::Projection;
+use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 
 pub struct BudgetProjection;
@@ -46,14 +46,8 @@ impl Projection for BudgetProjection {
              DEFINE FIELD IF NOT EXISTS cleared_date ON transactions TYPE option<string>;
              DEFINE FIELD IF NOT EXISTS created_at ON transactions TYPE datetime;
              DEFINE FIELD IF NOT EXISTS updated_at ON transactions TYPE datetime;
-             -- ⚠️ The assistant's `transaction` catalog entry declares
-             -- `text_fields: [\"description\"]`, and a FULLTEXT search over an
-             -- unindexed column matches nothing rather than failing. Drop this
-             -- and `search` over the ledger returns zero hits, silently.
              -- ⛔ `superseded_by`/`merged_ids`/`balancing_posting` are hidden
-             -- from the model there; keep the two lists in step.
-             DEFINE INDEX IF NOT EXISTS transactions_description_fts ON transactions
-                 FIELDS description FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS;
+             -- from the model by the `transaction` catalog entry; keep the two lists in step.
              DEFINE INDEX IF NOT EXISTS transactions_removed ON transactions FIELDS removed;
 
              DEFINE TABLE IF NOT EXISTS accounts SCHEMAFULL;
@@ -77,6 +71,18 @@ impl Projection for BudgetProjection {
         .await?
         .check()?;
         Ok(())
+    }
+
+    // The assistant's `transaction` catalog entry searches `description`, and the server's
+    // receipt hints (`ledger_grounding`) too. A full-text match on an unindexed column
+    // returns nothing rather than failing, so a host that drops this loses hits silently.
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[SearchIndex {
+            table: "transactions",
+            name: "transactions_description_fts",
+            field: "description",
+            ledger: true,
+        }]
     }
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {

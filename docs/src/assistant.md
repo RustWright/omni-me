@@ -619,6 +619,14 @@ in the `[llm]` section to say so. Left unset, a closed model is **refused**, bec
 open-weights provider that also proxies one applies the model owner's policy to it rather than
 its own, and the two sit one line apart in the same catalogue.
 
+Every seat must also be attested: set `zero_retention = true` on a seat once you have checked its
+provider retains nothing (ruling 139). Left unset, the seat is **refused**, on every path: chat,
+scheduled runs, the document seats, the structurer and mail triage. Nothing is inferred from the
+URL, a local server included. A role pointed at a different endpoint loses the setting until you
+state it again, and an agent redirected by `OMNI_AGENT_LLM_BASE_URL` is attested only with
+`OMNI_AGENT_LLM_ZERO_RETENTION=true`. Other people's records ride on the same attestation
+(`people.md` § The assistant).
+
 ## One model per job, chosen by measurement
 
 There is no single model behind all of this. Jobs differ in what they actually demand, so
@@ -636,7 +644,9 @@ each of these roles earns its own, benchmarked rather than argued:
 Most seats now have a caller, which was not true when this table was written — the archive
 work gave the extractor one and the scheduled check-in gave the batch seat one. What
 separates an interactive run from a batch run is a flag on the question itself
-(`scheduled`), not a guess about intent.
+(`scheduled`), not a guess about intent. The rituals are the exception: scheduled, but answered by
+the interactive seat, because `--bench-rituals` measured the batch seat stalling on them (ruling
+135).
 
 The exception is the **document reader**, and it is worth stating plainly because an earlier
 version of this page rounded it up to "every seat". The reader answers *what is this document*

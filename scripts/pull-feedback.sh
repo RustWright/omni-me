@@ -29,7 +29,7 @@ if [[ -z "$OUT" ]]; then
   exit 2
 fi
 
-: "${OMNI_SERVER_URL:?set OMNI_SERVER_URL to the box's base URL}"
+: "${OMNI_SERVER_URL:?set OMNI_SERVER_URL to the base URL of the box}"
 
 URL="${OMNI_SERVER_URL%/}/feedback"
 if [[ -n "$SINCE" ]]; then
@@ -39,16 +39,17 @@ fi
 # The token is optional only because the box itself fails open when no
 # `[server].auth_token` is configured. Against a configured box a missing token
 # is a 401, which the status check below reports rather than writing the error
-# body to the output file as though it were reports.
-AUTH=()
+# body to the output file as though it were reports. It reaches curl on stdin, never
+# argv, where any local user could read it.
+CURL_CONFIG=""
 if [[ -n "${OMNI_SERVER_TOKEN:-}" ]]; then
-  AUTH=(-H "Authorization: Bearer ${OMNI_SERVER_TOKEN}")
+  CURL_CONFIG="header = \"Authorization: Bearer ${OMNI_SERVER_TOKEN}\""
 fi
 
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
 
-STATUS="$(curl -sS --max-time 30 -o "$TMP" -w '%{http_code}' "${AUTH[@]}" "$URL")"
+STATUS="$(curl -sS --max-time 30 -o "$TMP" -w '%{http_code}' --config - "$URL" <<<"$CURL_CONFIG")"
 
 if [[ "$STATUS" != "200" ]]; then
   echo "feedback pull failed: HTTP $STATUS" >&2

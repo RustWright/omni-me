@@ -1,4 +1,5 @@
 mod auto_close_scheduler;
+mod block_reminders;
 mod commands;
 mod recurring_scanner;
 
@@ -438,6 +439,7 @@ pub fn run() {
     #[cfg(mobile)]
     {
         builder = builder.plugin(tauri_plugin_deep_link::init());
+        builder = builder.plugin(tauri_plugin_notification::init());
     }
 
     builder
@@ -522,35 +524,19 @@ pub fn run() {
                     projections = ?registered.iter().map(|p| p.name()).collect::<Vec<_>>(),
                     "registered projections"
                 );
-                let projections = ProjectionRunner::new(db.clone(), registered);
-
-                projections
-                    .init_all()
-                    .await
-                    .expect("failed to initialize projections");
+                // The app never runs a full-text query; the agent searches (`docs/src/queries.md`).
+                let projections = ProjectionRunner::new(db.clone(), registered)
+                    .with_search_indexes(omni_me_core::events::SearchIndexes::None);
 
                 let device_id = load_or_create(&app_data, DEVICE_ID_FILE, || {
                     ulid::Ulid::new().to_string()
                 });
 
-                let server_url = resolve_server_url(&app_data, non_production);
-                let server_token =
-                    load_or_create(&app_data, SERVER_TOKEN_FILE, String::new);
-                let timezone = load_or_create(&app_data, TIMEZONE_FILE, || {
-                    iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".to_string())
-                });
-                let base_currency =
-                    load_or_create(&app_data, BASE_CURRENCY_FILE, || "CAD".to_string());
-                let roster = load_roster(&app_data);
-
-                // `has_server_token`, never the token itself — this line is the first
-                // thing in every log the user might paste into an issue.
-                tracing::info!(device_id = %device_id, server_url = %server_url, has_server_token = !server_token.trim().is_empty(), timezone = %timezone, roster_len = roster.len(), non_production, "App initialized");
-
                 // Audit the log's device_id spread and warn on the orphan signature (local events
                 // under an unbound id with no successful pull: data that can never be pushed).
                 // Spawned after 5 s, never awaited: it scans the whole log, and this block gates
-                // the window's first paint while nothing reads the result.
+                // the window's first paint while nothing reads the result. Before `init_all`, so
+                // a projection start that never finishes cannot also hide the log's contents.
                 {
                     let audit_db = db.clone();
                     let audit_device_id = device_id.clone();
@@ -577,6 +563,25 @@ pub fn run() {
                         }
                     });
                 }
+
+                projections
+                    .init_all()
+                    .await
+                    .expect("failed to initialize projections");
+
+                let server_url = resolve_server_url(&app_data, non_production);
+                let server_token =
+                    load_or_create(&app_data, SERVER_TOKEN_FILE, String::new);
+                let timezone = load_or_create(&app_data, TIMEZONE_FILE, || {
+                    iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".to_string())
+                });
+                let base_currency =
+                    load_or_create(&app_data, BASE_CURRENCY_FILE, || "CAD".to_string());
+                let roster = load_roster(&app_data);
+
+                // `has_server_token`, never the token itself — this line is the first
+                // thing in every log the user might paste into an issue.
+                tracing::info!(device_id = %device_id, server_url = %server_url, has_server_token = !server_token.trim().is_empty(), timezone = %timezone, roster_len = roster.len(), non_production, "App initialized");
 
                 let timezone_shared = Arc::new(tokio::sync::RwLock::new(timezone));
 
@@ -735,6 +740,10 @@ pub fn run() {
                     last_journal_import_path: tokio::sync::Mutex::new(None),
                     journal_cache: tokio::sync::RwLock::new(None),
                 });
+
+                // After `manage`: it reads AppState.
+                #[cfg(mobile)]
+                block_reminders::spawn(handle.clone());
             });
 
             Ok(())
@@ -801,6 +810,16 @@ pub fn run() {
             commands::assistant::list_finance_proposals,
             commands::assistant::read_thread_proposals,
             commands::assistant::decide_assistant_proposal,
+            commands::planning::plan_card,
+            commands::planning::plan_view,
+            commands::planning::take_block_start,
+            commands::planning::block_timer,
+            commands::people::people_list,
+            commands::people::person_view,
+            commands::people::person_undo,
+            commands::people::people_questions,
+            commands::people::people_reply,
+            commands::people::people_closest,
             commands::assistant::archive_assistant_thread,
             commands::assistant::delete_assistant_thread,
             commands::assistant::list_beliefs,
@@ -825,6 +844,7 @@ pub fn run() {
             // Budget — transactions
             commands::budget::record_transaction,
             commands::budget::update_transaction,
+            commands::budget::preview_postings,
             commands::budget::categorize_transaction,
             commands::budget::tag_transaction,
             commands::budget::delete_transaction,

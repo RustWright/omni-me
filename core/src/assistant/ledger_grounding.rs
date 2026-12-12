@@ -189,13 +189,12 @@ async fn past_payee_account(db: &Database, description: &str) -> Option<String> 
 /// first, as (date, description, accounts).
 async fn similar_entries(db: &Database, description: &str) -> Vec<(String, String, Vec<String>)> {
     let Ok(mut resp) = db
-        .query(
+        .query(format!(
             "SELECT date, description, postings, created_at FROM transactions
              WHERE removed = false AND superseded_by IS NONE AND description @0,OR@ $q
-             ORDER BY date DESC, created_at DESC LIMIT $n",
-        )
+             ORDER BY date DESC, created_at DESC LIMIT {PAST_ENTRIES}"
+        ))
         .bind(("q", description.to_string()))
-        .bind(("n", PAST_ENTRIES))
         .await
     else {
         return Vec::new();
@@ -308,14 +307,13 @@ pub async fn check_record(
 /// the query, so the limit cannot fill with other payees and let a mismatch by.
 async fn payee_entries(db: &Database, payee: &str) -> Vec<(String, String, Vec<String>)> {
     let Ok(mut resp) = db
-        .query(
+        .query(format!(
             "SELECT date, description, postings, created_at FROM transactions
              WHERE removed = false AND superseded_by IS NONE
                AND string::starts_with(string::lowercase(description), $p)
-             ORDER BY date DESC, created_at DESC LIMIT $n",
-        )
+             ORDER BY date DESC, created_at DESC LIMIT {PAST_ENTRIES}"
+        ))
         .bind(("p", payee.to_string()))
-        .bind(("n", PAST_ENTRIES))
         .await
     else {
         return Vec::new();
@@ -404,13 +402,10 @@ mod tests {
     #[tokio::test]
     async fn an_invented_account_is_refused_with_the_closest_real_ones() {
         let db = crate::db::test_db().await;
-        use crate::events::Projection;
-        crate::events::BudgetProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::BudgetProjection, &db)
             .await
             .unwrap();
-        crate::events::NotesProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::NotesProjection, &db)
             .await
             .unwrap();
         db.query(
@@ -479,13 +474,10 @@ mod tests {
     #[tokio::test]
     async fn an_ungrounded_receipt_line_takes_the_payees_past_account() {
         let db = crate::db::test_db().await;
-        use crate::events::Projection;
-        crate::events::BudgetProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::BudgetProjection, &db)
             .await
             .unwrap();
-        crate::events::NotesProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::NotesProjection, &db)
             .await
             .unwrap();
         db.query(
@@ -527,13 +519,10 @@ mod tests {
     #[tokio::test]
     async fn without_a_note_the_ledgers_accounts_are_known() {
         let db = crate::db::test_db().await;
-        use crate::events::Projection;
-        crate::events::BudgetProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::BudgetProjection, &db)
             .await
             .unwrap();
-        crate::events::NotesProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::NotesProjection, &db)
             .await
             .unwrap();
         db.query(
@@ -564,13 +553,10 @@ mod tests {
     #[tokio::test]
     async fn with_a_note_the_ledgers_accounts_stay_known() {
         let db = crate::db::test_db().await;
-        use crate::events::Projection;
-        crate::events::BudgetProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::BudgetProjection, &db)
             .await
             .unwrap();
-        crate::events::NotesProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::NotesProjection, &db)
             .await
             .unwrap();
         db.query(
@@ -599,13 +585,10 @@ mod tests {
     #[tokio::test]
     async fn a_payee_under_a_new_account_is_a_warning_not_a_refusal() {
         let db = crate::db::test_db().await;
-        use crate::events::Projection;
-        crate::events::BudgetProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::BudgetProjection, &db)
             .await
             .unwrap();
-        crate::events::NotesProjection
-            .init_schema(&db)
+        crate::events::init_with_search(&crate::events::NotesProjection, &db)
             .await
             .unwrap();
         db.query(

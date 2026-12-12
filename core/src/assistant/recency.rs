@@ -66,6 +66,7 @@ mod tests {
             repeated: false,
             refused: false,
             failed: false,
+            read: Vec::new(),
             usage: Usage::default(),
             latency: StdDuration::ZERO,
         }

@@ -140,6 +140,7 @@ model = "$model"
 api_key = "$KEY"
 vision = true
 allow_closed_weights = false
+zero_retention = true
 TOML
 
   # One failure must not end the slate. An endpoint can be rate-limited or

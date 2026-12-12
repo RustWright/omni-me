@@ -514,7 +514,9 @@ pub(crate) fn prompt_for(hint: ExtractionHint) -> String {
              your confidence rather than by adjusting either side. \
              If a card slip shows a TIP, the amount charged includes it: emit the tip \
              as its own posting (`account_hint` \"Expenses:Tips\") and set `total` to \
-             the amount charged."
+             the amount charged. If the document has several PAGES, a later page may \
+             REPEAT lines from an earlier one: count each item once, and when a page \
+             shows the amount actually charged, that is `total`."
         }
         ExtractionHint::BankStatement => {
             "This is a bank statement covering a range of dates. Emit one posting \
@@ -587,7 +589,10 @@ pub(crate) fn prompt_for(hint: ExtractionHint) -> String {
              never a bare \"food\") and a positive `amount`, and each DISTINCT tax \
              line. Set `total` to the grand total actually paid. If a card slip \
              shows a TIP, emit it as its own posting (`account_hint` \"Expenses:Tips\") \
-             and set `total` to the amount charged. ⚠️ Emit the charge \
+             and set `total` to the amount charged. If the document has several \
+             PAGES, a later page may REPEAT lines from an earlier one: count each item \
+             once, and when a page shows the amount actually charged, that is `total`. \
+             ⚠️ Emit the charge \
              side only: never the card, the cash tendered, a payment line or any \
              balancing negative posting. The app adds that side itself.\n\n\
              Also set `document_kind` for the DOCUMENT itself, exactly one of: \
@@ -1238,10 +1243,16 @@ mod tests {
         assert!(generic.contains("charge side only"));
         // A two-page capture (2026-10-02): itemised 24.23 on page 1, a slip with a
         // 3.63 tip charging 27.86 on page 2. Reading 24.23 can never match the bank.
+        // The 10-02 two-page receipt repeated its item lines on page 2, and the tip slip
+        // above is a later page carrying the charge: each line counts once, the charge wins.
         for hint in [ExtractionHint::Receipt, ExtractionHint::Generic] {
             assert!(
                 prompt_for(hint).contains("TIP"),
                 "{hint:?} lost the tip rule"
+            );
+            assert!(
+                prompt_for(hint).contains("REPEAT lines from an earlier one"),
+                "{hint:?} lost the repeated-pages rule"
             );
         }
         // Every label the parser recognises has to be one the prompt offers, or

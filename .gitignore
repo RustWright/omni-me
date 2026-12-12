@@ -26,7 +26,7 @@ blobs/
 .playwright-mcp/
 reviews/
 # Raw bench scorecards from scripts/bench-slate.sh. The conclusions belong in
-# docs/src/assistant.md and tasks.md; the transcripts are working output, and a
+# docs/src/assistant.md; the transcripts are working output, and a
 # failed run's log can carry an upstream error body verbatim.
 runs/
 .curiosities/

@@ -506,10 +506,98 @@ impl SurrealEventStore {
         Self { db }
     }
 
+    /// One page of event ids in log order, resuming strictly after `after`: the events
+    /// `device` authored when `own`, else everyone else's. What a reconcile diffs against.
+    pub async fn get_id_page_after(
+        &self,
+        after: Option<(DateTime<Utc>, &str)>,
+        device: &str,
+        own: bool,
+        limit: u32,
+    ) -> Result<Vec<(String, DateTime<Utc>)>, EventError> {
+        #[derive(SurrealValue)]
+        struct IdRow {
+            eid: String,
+            rcv: Option<String>,
+        }
+
+        let device_clause = if own {
+            "device_id = $device"
+        } else {
+            "device_id != $device"
+        };
+        let after_clause = match after {
+            Some(_) => {
+                "AND (received_at > type::datetime($since)
+                    OR (received_at = type::datetime($since) AND meta::id(id) > $eid))"
+            }
+            None => "",
+        };
+        let query = format!(
+            "SELECT meta::id(id) AS eid, <string> received_at AS rcv, received_at
+             FROM events
+             WHERE {device_clause} {after_clause}
+             ORDER BY received_at ASC, eid ASC
+             LIMIT {limit}"
+        );
+
+        let mut pending = self
+            .db
+            .query(query.as_str())
+            .bind(("device", device.to_string()));
+        if let Some((since, eid)) = after {
+            pending = pending
+                .bind(("since", since.to_rfc3339()))
+                .bind(("eid", eid.to_string()));
+        }
+        let rows: Vec<IdRow> = pending.await?.take(0)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let at = r
+                    .rcv
+                    .as_deref()
+                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                    .map_or(DateTime::<Utc>::UNIX_EPOCH, |dt| dt.with_timezone(&Utc));
+                (r.eid, at)
+            })
+            .collect())
+    }
+
+    /// The events with these ids that this store holds, in log order.
+    pub async fn get_by_ids(&self, ids: &[String]) -> Result<Vec<Event>, EventError> {
+        let mut response = self
+            .db
+            .query(
+                "SELECT meta::id(id) AS eid, event_type, aggregate_id,
+                        <string> timestamp AS ts, timestamp,
+                        <string> received_at AS rcv, received_at,
+                        device_id, payload
+                 FROM events
+                 WHERE meta::id(id) IN $ids
+                 ORDER BY received_at ASC, eid ASC",
+            )
+            .bind(("ids", ids.to_vec()))
+            .await?;
+        let rows: Vec<EventRow> = response.take(0)?;
+        rows.into_iter().map(Event::try_from).collect()
+    }
+
+    /// Every event id this store holds. A reconcile's local side: a set of a phone's whole log
+    /// is a few megabytes, cheaper than one membership query per page.
+    pub async fn all_ids(&self) -> Result<std::collections::HashSet<String>, EventError> {
+        let mut response = self
+            .db
+            .query("SELECT VALUE meta::id(id) FROM events")
+            .await?;
+        let ids: Vec<String> = response.take(0)?;
+        Ok(ids.into_iter().collect())
+    }
+
     /// Shared body for `get_since` and `get_since_limited`.
     ///
     /// Only the two clauses that are structure — the device filter and the
-    /// limit — are assembled; every value stays bound.
+    /// limit — are assembled; every other value stays bound.
     async fn get_since_inner(
         &self,
         since: DateTime<Utc>,
@@ -524,8 +612,8 @@ impl SurrealEventStore {
             None => "",
         };
         let limit_clause = match limit {
-            Some(_) => " LIMIT $limit",
-            None => "",
+            Some(n) => format!(" LIMIT {n}"),
+            None => String::new(),
         };
 
         // `received_at ASC, eid ASC` is a total order, which is what makes a
@@ -541,19 +629,38 @@ impl SurrealEventStore {
              ORDER BY received_at ASC, eid ASC{limit_clause}"
         );
 
-        let mut pending = self
+        let pending = self
             .db
             .query(query)
             .bind(("since", since_str))
             .bind(("exclude_device", exclude));
-        if let Some(limit) = limit {
-            pending = pending.bind(("limit", limit));
-        }
 
         let rows: Vec<EventRow> = pending.await?.take(0)?;
 
         rows.into_iter().map(Event::try_from).collect()
     }
+}
+
+/// The last `received_at` handed out, locked from stamping until the insert commits.
+/// Every cursor reads "after the last stamp seen", so a later stamp committing first steps over
+/// an earlier one for good. Why it is process-wide: `docs/src/sync.md`.
+static APPEND_ORDER: tokio::sync::Mutex<DateTime<Utc>> =
+    tokio::sync::Mutex::const_new(DateTime::<Utc>::UNIX_EPOCH);
+
+/// A stamp strictly after the previous one, so no two events share it and a clock step back
+/// cannot reorder them.
+fn next_stamp(last: &mut DateTime<Utc>) -> DateTime<Utc> {
+    let now = Utc::now();
+    *last = if now > *last {
+        now
+    } else {
+        *last + chrono::Duration::nanoseconds(1)
+    };
+    *last
+}
+
+fn stamp_param(at: &DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)
 }
 
 #[async_trait]
@@ -565,6 +672,8 @@ impl EventStore for SurrealEventStore {
             .unwrap_or_else(|| ulid::Ulid::new().to_string());
         let ts_str = event.timestamp.to_rfc3339();
 
+        let mut last = APPEND_ORDER.lock().await;
+        let received_at = next_stamp(&mut last);
         // INSERT IGNORE silently skips if the record already exists (idempotent for sync).
         self.db
             .query(
@@ -575,7 +684,7 @@ impl EventStore for SurrealEventStore {
                     timestamp: type::datetime($timestamp),
                     device_id: $device_id,
                     payload: $payload,
-                    received_at: time::now()
+                    received_at: type::datetime($received_at)
                 } ON DUPLICATE KEY UPDATE id = id",
             )
             .bind(("id", id.clone()))
@@ -584,8 +693,10 @@ impl EventStore for SurrealEventStore {
             .bind(("timestamp", ts_str))
             .bind(("device_id", event.device_id.clone()))
             .bind(("payload", event.payload.clone()))
+            .bind(("received_at", stamp_param(&received_at)))
             .await?
             .check()?;
+        drop(last);
 
         Ok(Event {
             id,
@@ -594,7 +705,7 @@ impl EventStore for SurrealEventStore {
             timestamp: event.timestamp,
             device_id: event.device_id,
             payload: event.payload,
-            received_at: Some(Utc::now()),
+            received_at: Some(received_at),
         })
     }
 
@@ -620,7 +731,7 @@ impl EventStore for SurrealEventStore {
                     timestamp: type::datetime($timestamp_{i}),
                     device_id: $device_id_{i},
                     payload: $payload_{i},
-                    received_at: time::now()
+                    received_at: type::datetime($received_at_{i})
                 }} ON DUPLICATE KEY UPDATE id = id;"
             ));
             result_events.push(Event {
@@ -630,16 +741,23 @@ impl EventStore for SurrealEventStore {
                 timestamp: event.timestamp,
                 device_id: event.device_id.clone(),
                 payload: event.payload.clone(),
-                received_at: Some(Utc::now()),
+                received_at: None,
             });
         }
 
         query_parts.push("COMMIT TRANSACTION;".to_string());
         let query_str = query_parts.join("\n");
 
+        let mut last = APPEND_ORDER.lock().await;
+        let stamps: Vec<DateTime<Utc>> = result_events
+            .iter()
+            .map(|_| next_stamp(&mut last))
+            .collect();
+
         let mut query = self.db.query(query_str.as_str());
         for (i, result_event) in result_events.iter().enumerate() {
             query = query
+                .bind((format!("received_at_{i}"), stamp_param(&stamps[i])))
                 .bind((format!("id_{i}"), result_event.id.clone()))
                 .bind((format!("event_type_{i}"), result_event.event_type.clone()))
                 .bind((
@@ -654,8 +772,14 @@ impl EventStore for SurrealEventStore {
                 .bind((format!("payload_{i}"), events[i].payload.clone()));
         }
 
-        query.await?;
+        // `check`, or a transaction that failed inside the database reads as stored, and a
+        // pushing device advances past events nobody kept.
+        query.await?.check()?;
+        drop(last);
 
+        for (event, stamp) in result_events.iter_mut().zip(stamps) {
+            event.received_at = Some(stamp);
+        }
         Ok(result_events)
     }
 
@@ -699,10 +823,10 @@ impl EventStore for SurrealEventStore {
              FROM events
              {where_clause}
              ORDER BY received_at ASC, eid ASC
-             LIMIT $limit"
+             LIMIT {limit}"
         );
 
-        let mut pending = self.db.query(query.as_str()).bind(("limit", limit));
+        let mut pending = self.db.query(query.as_str());
         if let Some((since, eid)) = after {
             pending = pending
                 .bind(("since", since.to_rfc3339()))
@@ -775,7 +899,7 @@ impl EventStore for SurrealEventStore {
         // `received_at` only records when the projection caught up.
         let mut response = self
             .db
-            .query(
+            .query(format!(
                 "SELECT meta::id(id) AS eid, event_type, aggregate_id,
                         <string> timestamp AS ts, timestamp,
                         <string> received_at AS rcv, received_at,
@@ -783,10 +907,9 @@ impl EventStore for SurrealEventStore {
                  FROM events
                  WHERE device_id = $device
                  ORDER BY timestamp DESC, eid DESC
-                 LIMIT $limit",
-            )
+                 LIMIT {limit}"
+            ))
             .bind(("device", device))
-            .bind(("limit", limit))
             .await?;
 
         let rows: Vec<EventRow> = response.take(0)?;
@@ -1603,5 +1726,77 @@ mod tests {
         assert_eq!(ev.aggregate_id, "note-1");
         assert_eq!(ev.payload["note_id"], "note-1");
         assert_eq!(ev.payload["title"], "Title");
+    }
+
+    #[test]
+    fn a_stamp_never_repeats_or_goes_back_even_when_the_clock_does() {
+        // A `last` ahead of the clock is what a step back looks like from here.
+        let mut last = Utc::now() + chrono::Duration::seconds(60);
+        let ahead = last;
+        let first = next_stamp(&mut last);
+        let second = next_stamp(&mut last);
+        assert!(first > ahead && second > first);
+    }
+
+    /// Several devices push while one pulls the way `/sync/pull` does: cursor = the highest
+    /// `received_at` returned. Every event must reach the puller; a long batch committing after a
+    /// later-stamped one used to be stepped over.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_cursor_walk_during_concurrent_appends_misses_nothing() {
+        let db = test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let note = |id: String| NewEvent {
+            id: Some(id.clone()),
+            event_type: "note_created".into(),
+            aggregate_id: id,
+            timestamp: Utc::now(),
+            device_id: "writer".into(),
+            payload: serde_json::json!({"raw_text": "x", "date": "2026-05-01"}),
+        };
+
+        let writers: Vec<_> = (0..4)
+            .map(|w| {
+                let store = SurrealEventStore::new(db.clone());
+                tokio::spawn(async move {
+                    for round in 0..6 {
+                        let size = if round % 2 == 0 { 50 } else { 1 };
+                        let batch = (0..size)
+                            .map(|i| note(format!("w{w}-r{round}-{i}")))
+                            .collect();
+                        store.append_batch(batch).await.unwrap();
+                    }
+                })
+            })
+            .collect();
+
+        let mut seen = std::collections::HashSet::new();
+        let mut cursor = DateTime::<Utc>::UNIX_EPOCH;
+        loop {
+            // Checked before the read, so the final pass starts after every writer committed.
+            let finished = writers.iter().all(|w| w.is_finished());
+            let page = store.get_since_limited(cursor, None, 10_000).await.unwrap();
+            if let Some(max) = page.iter().filter_map(|e| e.received_at).max() {
+                cursor = max;
+            }
+            seen.extend(page.into_iter().map(|e| e.id));
+            if finished {
+                break;
+            }
+        }
+        for w in writers {
+            w.await.unwrap();
+        }
+
+        let total = store
+            .get_since(DateTime::<Utc>::UNIX_EPOCH, None)
+            .await
+            .unwrap();
+        assert_eq!(total.len(), 4 * (3 * 50 + 3));
+        let missed: Vec<_> = total.iter().filter(|e| !seen.contains(&e.id)).collect();
+        assert!(
+            missed.is_empty(),
+            "the cursor stepped over {} events",
+            missed.len()
+        );
     }
 }

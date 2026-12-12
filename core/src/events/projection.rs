@@ -12,6 +12,11 @@ use super::store::{Event, EventError, EventStore, SurrealEventStore};
 /// 1.3 GB on the S9. Large enough that the per-page round trip is noise
 /// against the fold, small enough that a page is a few tens of megabytes.
 const REPLAY_PAGE: u32 = 500;
+/// A replay logs progress and memory this often, the only view of it on a phone.
+const REPLAY_LOG_EVERY: usize = 500;
+
+/// Where a projection's catch-up resumes: its last applied event's `(received_at, id)`.
+type Mark = (chrono::DateTime<chrono::Utc>, String);
 
 /// A projection transforms events into read-optimized views.
 #[async_trait]
@@ -30,6 +35,89 @@ pub trait Projection: Send + Sync {
 
     /// Delete all data from this projection's tables (used before rebuild).
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError>;
+
+    /// Full-text indexes this projection's tables can carry. Declared here rather than
+    /// defined in `init_schema`, so each host keeps only those it queries.
+    fn search_indexes(&self) -> &'static [SearchIndex] {
+        &[]
+    }
+}
+
+/// A full-text index on one field of a projection's table.
+///
+/// Every save re-indexes every term of the field, and the index keeps what each save
+/// wrote: on a phone that never searches, the journal's index cost a rebuild 8x the
+/// memory (`docs/src/queries.md`).
+pub struct SearchIndex {
+    pub table: &'static str,
+    pub name: &'static str,
+    pub field: &'static str,
+    /// The sync server queries it as well as the agent.
+    pub ledger: bool,
+}
+
+/// Which full-text indexes a host keeps: those its own code queries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchIndexes {
+    /// The app: its searches are plain `CONTAINS`, never full-text.
+    None,
+    /// The sync server: receipt hints match transaction descriptions.
+    Ledger,
+    /// The agent: assistant search reads every one.
+    All,
+}
+
+impl SearchIndexes {
+    fn keeps(self, index: &SearchIndex) -> bool {
+        match self {
+            Self::None => false,
+            Self::Ledger => index.ledger,
+            Self::All => true,
+        }
+    }
+}
+
+/// Define the indexes `keep` wants on `proj`'s tables and remove the rest.
+pub async fn apply_search_indexes(
+    db: &Database,
+    proj: &dyn Projection,
+    keep: SearchIndexes,
+) -> Result<(), EventError> {
+    for index in proj.search_indexes() {
+        let (name, table) = (index.name, index.table);
+        if keep.keeps(index) {
+            db.query(format!(
+                "DEFINE INDEX IF NOT EXISTS {name} ON {table}
+                     FIELDS {field} FULLTEXT ANALYZER omni_text BM25 HIGHLIGHTS",
+                field = index.field
+            ))
+            .await?
+            .check()?;
+            continue;
+        }
+        let mut info = db.query(format!("INFO FOR TABLE {table}")).await?;
+        let info: Option<surrealdb::types::Value> = info.take(0)?;
+        let present = info.is_some_and(|v| v.into_json_value()["indexes"].get(name).is_some());
+        if present {
+            let before = crate::process::rss_kb();
+            db.query(format!("REMOVE INDEX {name} ON {table}"))
+                .await?
+                .check()?;
+            tracing::info!(
+                index = name,
+                rss_before_kb = ?before,
+                rss_kb = ?crate::process::rss_kb(),
+                "removed a search index this host never queries"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// `init_schema` plus every search index, for code that sets a projection up by hand.
+pub async fn init_with_search(proj: &dyn Projection, db: &Database) -> Result<(), EventError> {
+    proj.init_schema(db).await?;
+    apply_search_indexes(db, proj, SearchIndexes::All).await
 }
 
 /// Runs projections over events, tracking which events have been processed.
@@ -40,14 +128,28 @@ pub trait Projection: Send + Sync {
 pub struct ProjectionRunner {
     db: Database,
     projections: std::sync::Arc<Vec<Box<dyn Projection>>>,
+    search: SearchIndexes,
 }
 
 impl ProjectionRunner {
+    /// Keeps every search index; a host that queries fewer says so with
+    /// [`Self::with_search_indexes`].
     pub fn new(db: Database, projections: Vec<Box<dyn Projection>>) -> Self {
         Self {
             db,
             projections: std::sync::Arc::new(projections),
+            search: SearchIndexes::All,
         }
+    }
+
+    pub fn with_search_indexes(mut self, keep: SearchIndexes) -> Self {
+        self.search = keep;
+        self
+    }
+
+    async fn init_projection(&self, proj: &dyn Projection) -> Result<(), EventError> {
+        proj.init_schema(&self.db).await?;
+        apply_search_indexes(&self.db, proj, self.search).await
     }
 
     /// The database these projections write into.
@@ -99,14 +201,17 @@ impl ProjectionRunner {
             .await?;
         let owed: Vec<surrealdb::types::RecordId> = owed.take(0).unwrap_or_default();
         if !owed.is_empty() {
-            tracing::info!("a rebuild after a server wipe was owed; running it");
+            tracing::info!(
+                rss_kb = ?crate::process::rss_kb(),
+                "a rebuild after a server wipe was owed; running it"
+            );
             return self.rebuild().await;
         }
 
         let mut stale: Vec<String> = Vec::new();
 
         for proj in self.projections.iter() {
-            proj.init_schema(&self.db).await?;
+            self.init_projection(proj.as_ref()).await?;
 
             let name = proj.name().to_string();
             let version = proj.version();
@@ -132,7 +237,6 @@ impl ProjectionRunner {
             // - no row: never ran, so replay the whole log (a `now` seed silently skipped the
             //   cold-start backfill forever);
             // - row with the field NONE: an upgrading install, already caught up.
-            // Replaying through caught-up projections is accepted; they are idempotent.
             let seed = if stored.is_none() {
                 chrono::DateTime::UNIX_EPOCH
             } else {
@@ -225,37 +329,68 @@ impl ProjectionRunner {
         let registered: std::collections::BTreeSet<&str> =
             self.projections.iter().map(|p| p.name()).collect();
 
-        // The oldest watermark across registered projections — they advance
-        // together, so the min only matters when the registered set changes: a
-        // newly-added or re-enabled projection can't skip history.
-        // The event id rides along with the timestamp so the resume point is a
-        // keyset cursor. Without it a watermark sitting on a shared
-        // `received_at` either re-applies its neighbours or skips them.
-        let Some((since, last_id)) = rows
+        // Each mark is a keyset cursor, `(received_at, id)`: a timestamp alone, sitting on a shared
+        // `received_at`, either re-applies its neighbours or skips them.
+        let marks: Vec<(String, Mark)> = rows
             .into_iter()
-            .filter(|row| {
-                row.name
-                    .as_deref()
-                    .is_some_and(|name| registered.contains(name))
-            })
             .filter_map(|row| {
+                let name = row.name.filter(|name| registered.contains(name.as_str()))?;
                 let at = chrono::DateTime::parse_from_rfc3339(row.lr.as_deref()?)
                     .ok()
                     .map(|dt| dt.with_timezone(&chrono::Utc))?;
-                Some((at, row.lid.unwrap_or_default()))
+                Some((name, (at, row.lid.unwrap_or_default())))
             })
-            .min()
-        else {
+            .collect();
+        if marks.is_empty() {
             return Ok(0);
-        };
+        }
 
-        let (seen, failed) = self
-            .replay_paged(Some((since, last_id)), None, REPLAY_PAGE)
-            .await?;
+        let (seen, failed) = self.replay_after_marks(&marks, REPLAY_PAGE).await?;
         if failed > 0 {
             tracing::warn!(failed, "some events could not be replayed during catch-up");
         }
         Ok(seen)
+    }
+
+    /// One pass over the log from the oldest mark, each projection handed only the events after
+    /// its own. Returns `(events read, failed applies)`. A new projection replays history alone:
+    /// replaying it through every caught-up neighbour cost a phone minutes on first launch.
+    async fn replay_after_marks(
+        &self,
+        marks: &[(String, Mark)],
+        page_size: u32,
+    ) -> Result<(usize, usize), EventError> {
+        let store = SurrealEventStore::new(self.db.clone());
+        let mut cursor = marks.iter().map(|(_, mark)| mark.clone()).min();
+        let (mut seen, mut failed) = (0usize, 0usize);
+
+        loop {
+            let borrowed = cursor.as_ref().map(|(at, id)| (*at, id.as_str()));
+            let page = store.get_page_after(borrowed, page_size).await?;
+            let Some(last) = page.last() else { break };
+            cursor = Some((
+                last.received_at.unwrap_or_else(chrono::Utc::now),
+                last.id.clone(),
+            ));
+            seen += page.len();
+            for (name, (at, id)) in marks {
+                let after: Vec<Event> = page
+                    .iter()
+                    .filter(|e| {
+                        let position = e.received_at.unwrap_or(chrono::DateTime::UNIX_EPOCH);
+                        (position, e.id.as_str()) > (*at, id.as_str())
+                    })
+                    .cloned()
+                    .collect();
+                if !after.is_empty() {
+                    failed += self
+                        .apply_events_scoped(&after, Some(&[name.as_str()]))
+                        .await;
+                }
+            }
+        }
+
+        Ok((seen, failed))
     }
 
     /// Apply a batch of events through all matching projections, fail-fast:
@@ -358,6 +493,9 @@ impl ProjectionRunner {
             ));
             seen += page.len();
             failed += self.apply_events_scoped(&page, only).await;
+            if seen / REPLAY_LOG_EVERY != (seen - page.len()) / REPLAY_LOG_EVERY {
+                tracing::info!(events = seen, rss_kb = ?crate::process::rss_kb(), "replaying");
+            }
         }
 
         Ok((seen, failed))
@@ -454,14 +592,16 @@ impl ProjectionRunner {
             .iter()
             .filter(|p| only.is_none_or(|names| names.contains(&p.name())))
         {
-            proj.init_schema(&self.db).await?;
+            self.init_projection(proj.as_ref()).await?;
             proj.clear_tables(&self.db).await?;
+            tracing::info!(projection = proj.name(), rss_kb = ?crate::process::rss_kb(), "cleared");
             rebuilding.push(proj.name());
         }
         tracing::info!(
             projections = ?rebuilding,
             of = self.projections.len(),
             page = REPLAY_PAGE,
+            rss_kb = ?crate::process::rss_kb(),
             "rebuilding projections from the event log"
         );
 
@@ -476,7 +616,12 @@ impl ProjectionRunner {
         if failed > 0 {
             tracing::warn!(failed, total = seen, "events skipped during rebuild");
         }
-        tracing::info!(events = seen, failed, "rebuild complete");
+        tracing::info!(
+            events = seen,
+            failed,
+            rss_kb = ?crate::process::rss_kb(),
+            "rebuild complete"
+        );
 
         let rebuilt: Vec<String> = rebuilding.iter().map(|n| n.to_string()).collect();
         self.mark_rebuilt_after_wipes(&rebuilt).await
@@ -1198,10 +1343,13 @@ mod tests {
             3,
             "re-enabling a feature did not replay the history it missed"
         );
-        // The already-current projection sees those events a second time, which
-        // is why every projection has to be idempotent — `JournalFile` keys its
-        // appends for exactly this reason.
-        assert_eq!(counting.load(Ordering::SeqCst), 6);
+        // The already-current projection is not handed them again: replaying history through
+        // every neighbour is what made a new projection cost a phone minutes.
+        assert_eq!(
+            counting.load(Ordering::SeqCst),
+            3,
+            "a caught-up projection replayed history another one needed"
+        );
     }
 
     /// Bumping `version()` must actually rebuild. It used to be write-only —
@@ -1596,6 +1744,83 @@ mod tests {
             notes.len(),
             1,
             "the note was replayed into the new projection"
+        );
+    }
+
+    async fn index_names(db: &Database, table: &str) -> Vec<String> {
+        let mut resp = db.query(format!("INFO FOR TABLE {table}")).await.unwrap();
+        let info: Option<surrealdb::types::Value> = resp.take(0).unwrap();
+        let info = info.unwrap().into_json_value();
+        let mut names: Vec<String> = info["indexes"]
+            .as_object()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    fn fts(names: Vec<String>) -> Vec<String> {
+        names.into_iter().filter(|n| n.contains("fts")).collect()
+    }
+
+    fn indexed_projections() -> Vec<Box<dyn Projection>> {
+        vec![
+            Box::new(crate::events::NotesProjection),
+            Box::new(crate::events::BudgetProjection),
+        ]
+    }
+
+    #[tokio::test]
+    async fn each_host_keeps_only_the_search_indexes_it_queries() {
+        for (keep, journal, ledger) in [
+            (SearchIndexes::None, false, false),
+            (SearchIndexes::Ledger, false, true),
+            (SearchIndexes::All, true, true),
+        ] {
+            let db = test_db().await;
+            let runner =
+                ProjectionRunner::new(db.clone(), indexed_projections()).with_search_indexes(keep);
+            runner.init_all().await.unwrap();
+            assert_eq!(
+                !fts(index_names(&db, "journal_entries").await).is_empty(),
+                journal,
+                "{keep:?}: journal index"
+            );
+            assert_eq!(
+                fts(index_names(&db, "transactions").await),
+                if ledger {
+                    vec!["transactions_description_fts".to_string()]
+                } else {
+                    vec![]
+                },
+                "{keep:?}: transactions index"
+            );
+        }
+    }
+
+    /// The upgrade path: a store built when every host kept every index sheds the ones
+    /// this host never queries, and keeps the rest of its schema.
+    #[tokio::test]
+    async fn an_existing_store_sheds_the_indexes_its_host_never_queries() {
+        let db = test_db().await;
+        for proj in indexed_projections() {
+            init_with_search(proj.as_ref(), &db).await.unwrap();
+        }
+        assert!(!fts(index_names(&db, "generic_notes").await).is_empty());
+
+        ProjectionRunner::new(db.clone(), indexed_projections())
+            .with_search_indexes(SearchIndexes::None)
+            .init_all()
+            .await
+            .unwrap();
+
+        assert!(fts(index_names(&db, "journal_entries").await).is_empty());
+        assert!(fts(index_names(&db, "generic_notes").await).is_empty());
+        assert!(fts(index_names(&db, "transactions").await).is_empty());
+        assert_eq!(
+            index_names(&db, "journal_entries").await,
+            vec!["idx_journal_id".to_string()],
+            "the unique journal index is schema, not search, and stays"
         );
     }
 }
