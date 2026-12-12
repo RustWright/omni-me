@@ -187,8 +187,8 @@ mod tests {
     #[test]
     fn birthdays_are_labels_and_never_asked() {
         let events = vec![in_series(
-            all_day("b1", "Gwen's birthday", DAY, "2026-11-24"),
-            "gwen",
+            all_day("b1", "Ysolde's birthday", DAY, "2026-11-24"),
+            "ysolde",
             true,
         )];
         let d = read_day(&events, &Answers::default(), day(), Tz::UTC);
