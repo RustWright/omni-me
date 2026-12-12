@@ -273,8 +273,8 @@ plan asks nothing extra. The record is one `hub_trial_week` event per weekly pla
 summed from them, never counted. An item listed three weeks running counts three times.
 
 The weekly plan after the fourth scores it, and from then the brief carries one line, for
-example "of 14 hub items listed in 4 weekly plans, 5 were acted on within the week", and the
-weekly plan asks once whether hub items should keep surfacing. You decide it with "Show waiting
+example "hub items were listed 14 times and acted on within the week 5 times", marked as past
+counts (a model once read them as items still waiting), and the weekly plan asks once whether hub items should keep surfacing. You decide it with "Show waiting
 items from project task lists" in Settings → Planning: setting it either way ends the trial and
 the line, and off drops hub items from "Waiting on the user". No assistant action changes a
 setting, so the switch is yours to flip.

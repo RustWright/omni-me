@@ -160,10 +160,11 @@ fn week_record(
 /// The brief's line once the trial is over and undecided.
 pub fn line(o: &Outcome) -> String {
     format!(
-        "Hub trial over: of {} hub items listed in {TRIAL_WEEKS} weekly plans, {} were acted on \
-         within the week. In the weekly plan only, ask once whether hub items should keep \
-         surfacing; the user decides it with \"Show waiting items from project task lists\" in \
-         Settings, Planning.",
+        "Hub trial over: across the last {TRIAL_WEEKS} weekly plans, hub items were listed {} \
+         times and acted on within the week {} times. These are past counts, not items waiting \
+         now; only the items listed above are waiting. In the weekly plan only, ask once whether \
+         hub items should keep surfacing; the user decides it with \"Show waiting items from \
+         project task lists\" in Settings, Planning.",
         o.listed, o.acted
     )
 }
