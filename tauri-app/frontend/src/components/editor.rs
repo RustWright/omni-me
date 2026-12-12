@@ -144,7 +144,7 @@ pub fn Editor(
 
     // Cleanup on unmount
     use_drop(move || {
-        js_destroy_editor();
+        let _ = js_destroy_editor();
     });
 
     rsx! {

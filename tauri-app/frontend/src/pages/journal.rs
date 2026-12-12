@@ -548,7 +548,7 @@ fn DayView(
             if !*hydrated.peek() {
                 return;
             }
-            let stamped_body = bridge::js_flush_editor_timestamps();
+            let stamped_body = bridge::js_flush_editor_timestamps().unwrap_or_default();
             if stamped_body.is_empty() || stamped_body == *body.peek() {
                 return;
             }
@@ -658,7 +658,7 @@ fn DayView(
                         // live content. If the user typed during the save, a
                         // newer auto-save is already scheduled — let it clean.
                         if *content.peek() == snapshot {
-                            bridge::js_mark_editor_clean();
+                            let _ = bridge::js_mark_editor_clean();
                         }
                     }
                     Err(e) => {
@@ -694,7 +694,7 @@ fn DayView(
                     // The editor holds only the body, so fold the stamped body back into the full
                     // note before saving. Saving the body alone overwrote the entry's frontmatter,
                     // and comparing a body with a full note never matched, so nothing re-saved it.
-                    let stamped_body = bridge::js_flush_editor_timestamps();
+                    let stamped_body = bridge::js_flush_editor_timestamps().unwrap_or_default();
                     if stamped_body.is_empty() {
                         continue;
                     }
@@ -812,8 +812,8 @@ fn DayView(
                     apply_raw(record_type, props, body, &raw);
                     content.set(raw.clone());
                     let editor_body = body.peek().clone();
-                    bridge::js_set_editor_content(&editor_body);
-                    bridge::js_mark_editor_clean();
+                    let _ = bridge::js_set_editor_content(&editor_body);
+                    let _ = bridge::js_mark_editor_clean();
                 }
             });
         });
@@ -977,7 +977,7 @@ fn DayView(
                                                     last_saved_content.set(text.clone());
                                                     save_status.set(Some("Saved".into()));
                                                     if *content.read() == text {
-                                                        bridge::js_mark_editor_clean();
+                                                        let _ = bridge::js_mark_editor_clean();
                                                     }
                                                 }
                                                 Err(e) => {

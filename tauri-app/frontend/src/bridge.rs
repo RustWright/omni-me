@@ -314,18 +314,21 @@ extern "C" {
         on_change: Option<&js_sys::Function>,
         options: JsValue,
     );
-    #[wasm_bindgen(js_name = setEditorContent)]
-    pub fn js_set_editor_content(content: &str);
-    #[wasm_bindgen(js_name = destroyEditor)]
-    pub fn js_destroy_editor();
+    // The four below are `catch`: the editor bundle loads lazily, and an uncaught call before it
+    // has defined them throws into wasm and kills the app (leaving Journal early did). An `Err`
+    // means there is no editor yet, so nothing to update, destroy or flush.
+    #[wasm_bindgen(js_name = setEditorContent, catch)]
+    pub fn js_set_editor_content(content: &str) -> Result<(), JsValue>;
+    #[wasm_bindgen(js_name = destroyEditor, catch)]
+    pub fn js_destroy_editor() -> Result<(), JsValue>;
     // #344: stamp the final in-progress journal line right now and return the
     // resulting content. Called from the app's background/page-hide handler so a
     // written-but-never-left line is stamped + persisted before a swiped-away
     // app is killed (blur/destroy don't fire reliably on Android background).
-    #[wasm_bindgen(js_name = flushEditorTimestamps)]
-    pub fn js_flush_editor_timestamps() -> String;
-    #[wasm_bindgen(js_name = markClean)]
-    pub fn js_mark_editor_clean();
+    #[wasm_bindgen(js_name = flushEditorTimestamps, catch)]
+    pub fn js_flush_editor_timestamps() -> Result<String, JsValue>;
+    #[wasm_bindgen(js_name = markClean, catch)]
+    pub fn js_mark_editor_clean() -> Result<(), JsValue>;
     // Sticky "user has edited this editor instance" — survives autosave's
     // markClean, unlike `isDirty`. `catch` so a call before the editor bundle
     // has defined `window.editorEvents` returns Err (→ treated as false) instead
