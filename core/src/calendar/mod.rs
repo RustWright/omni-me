@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn all_day_span_is_local_days() {
-        let e = all_day("a", "Gwen", "2026-10-01", "2026-10-02");
+        let e = all_day("a", "Ysolde", "2026-10-01", "2026-10-02");
         let (start, end) = e.span(TZ);
         assert_eq!(start.to_rfc3339(), "2026-10-01T04:00:00+00:00");
         assert_eq!(end.to_rfc3339(), "2026-10-02T04:00:00+00:00");
