@@ -141,9 +141,10 @@ builds follow them.
   104 s / 46 MB. His call: indexes only where searched (`9eb81ee`): app none, server ledger,
   agent all; a host removes the rest at start. 1.2.21 on the S9: 13 removals cost ~0-4 MB
   each, but notes clear +342 MB and the first 1,000 replayed events +925 MB, killed at 1.8 GB.
-  Dev's real log (13,342 events) on a FRESH agent store: replay flat ~232 MB, catch-up ~300 MB,
-  block cache ruled out (16 MB cache, same curve). Inferred, unmeasured: the S9's bloated store.
-  Left: live's removal measured off-box on a copy before the server deploy. [M]
+  ✅ Fresh store, same S9 and history (13,345): full rebuild completes at 401 MB (notes clear
+  +47, first 1,000 events +28). The old store, not the code, was the rest. Left: how a bloated
+  device (his phone) gets its one reset + resync at release (design call, his), and live's
+  index removal measured off-box on a copy before the server deploy. [M]
 
 - [0142] **His phone counts 12 `dev_notification` documents due that live already purged.** Cause:
   commits out of stamp order stepped every `received_at` cursor over events (`docs/src/sync.md`).

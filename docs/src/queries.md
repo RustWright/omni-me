@@ -55,6 +55,15 @@ today's behaviour rather than losing search. A missing index fails differently b
 search over an unindexed field returns nothing rather than an error, which is why the server's
 one is tested.
 
+## A store that already carries the bloat
+
+Removing the indexes is cheap, a few MB each, but it does not shrink what years of re-indexing
+left in the store. On the 3.6 GB test phone, with the indexes gone, a full rebuild over its old
+store still spent 342 MB clearing notes and 925 MB on the first 1,000 events, and was killed.
+After a reset and a resync of the same 13,345 events, on the same build, the same rebuild
+spent 47 MB and 28 MB and finished at 401 MB. A device whose store predates this rule needs one
+reset and resync; the rule keeps it from bloating again.
+
 ## Watching a rebuild
 
 The rebuild logs its resident memory (`rss_kb`) before clearing, after each projection's clear,

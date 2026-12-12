@@ -4,11 +4,9 @@
 live in `RULINGS.md`, open work in `tasks.md` (ids `[NNNN]` = `.omni/tasks.toml`), rationale in
 `docs/src/` and at the edit site. ⛔ If a line here could be derived from those, cut it.
 
-## ▶ NEXT ACTION — [0149] find the notes keyspace cost (state in `tasks.md`), then [0147], then [0145]
-⛔ Don't open the app on the S9 until [0149]'s fix is installed (data kept, his call): each launch
-OOMs it and kills Tailscale (restart via `adb connect 192.168.1.32:5555`, launch `com.tailscale.ipn`).
-Repro: `~/omni-dev-tools/gen_journal_autosaves.py HUB 3 1000 [tiny]`, agent at `--memory 3600m`.
-Then the S9's `device_id audit`: `probe-w0/w1-488b20` total 5,250; point it back at dev's box, :3001.
+## ▶ NEXT ACTION — [0145] (ruling 139: every model call ZDR or refused)
+[0147] passed and [0149]'s fix is in (`docs/src/queries.md`). The S9 is reset on 1.2.22-dev, synced
+to a laptop hub (dev copy, now stopped); point it at dev's box :3001 when dev runs again.
 ⛔ Dev's server on the box stays stopped (12-08 outage): dev runs on laptop hubs under local Docker.
 ⛔ No contacts seed import before [0141]. Read `/feedback` on live at every session start; new
 reports also become issues daily (`gh issue list -R RustWright/omni-me-private -l feedback`).
@@ -23,6 +21,8 @@ Still to watch: [0118] when the next joined transfer's busy leg ages out
 ⛔ **Never `cargo build`/`test` here** (`project-dev-machines-and-build-limits`); capped clippy/check and the mock demo are fine.
 
 ## ⛔ Waiting on him
+- **[0149] his phone's one reset:** its store carries years of index bloat, and [0147] makes it owe
+  a rebuild on upgrade. How it resets and resyncs at release is his design call (`tasks.md`).
 - **[0128] live memory:** runs in the release's downtime (his call 12-11). Release order: review
   ([0148], his rule) → off-box compaction → server deploy → apps → his final test pass.
 - **[0134] at the live release:** `zero_retention = true` on live's interactive seat (his provider
