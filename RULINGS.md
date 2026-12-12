@@ -154,6 +154,8 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   received it. A device clock far off is to be caught on screen later, not corrected in code.
 - **141.** His answer beats an automatic close. An approval replaces a server-written lapse or
   supersede whenever it arrives, and a server close never replaces a decision he made.
+- **142.** A delete is final. An edit to a deleted record is dropped on every node, whatever its
+  edit time: a late edit never brings back part of a record.
 
 ## Notifications (`DESIGN_PREREAD.md` Part 1)
 - **51.** Three tiers by what happens if the user never sees an item: critical interrupts, review rolls
