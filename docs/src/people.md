@@ -91,12 +91,12 @@ subject, which is what the person view shows as "Last".
 ## Evening questions
 
 A mention with no answer is asked about in the evening (ruling 104; cards in
-`design/planning-people/` § 2). `people::questions` builds the cards from local records with no model, so they are asked with the
-assistant down, for the same reason the People tab works without it (ruling 119). They sit behind
-a row at the top of the Assistant tab, and the 19:00 summary counts them on one line that opens
-that tab (ruling 98). The alternative was hanging the cards off the evening shutdown's thread, but
-that thread skips Sundays, pauses after five skips (ruling 99), and exists only once the model has
-answered.
+`design/planning-people/` § 2). `people::questions` builds the cards from local records with no
+model, so they are asked with the assistant down, for the same reason the People tab works without
+it (ruling 119). They sit behind a row at the top of the Assistant tab, and the 19:00 summary counts
+them on one line that opens that tab (ruling 98). The alternative was hanging the cards off the
+evening shutdown's thread, but that thread skips Sundays, pauses after five skips (ruling 99), and
+exists only once the model has answered.
 
 **When.** Today's mentions are asked from the summary hour. Yesterday's stay up all day and lapse
 at midnight, with the line left unlinked: a source gets the evening it was written and one more day.

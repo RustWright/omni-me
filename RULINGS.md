@@ -345,23 +345,23 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   to; travel (115) assumes the earlier until he answers, and an answer holds for that day only.
   Reviewed after the calendar data prep, as 111 is.
 - **117.** The morning plan card is section 1 of `design/planning-people/`: calendar events inline
-  and greyed so the fit can be checked, the fit line the one coloured line and never blocking Accept, "Skip
-  today" free of any follow-up, and a re-plan collapsing the old card to one line, its approval
-  refused. No "From:" row; a line appears only when an input could not be read.
+  and greyed so the fit can be checked, the fit line the one coloured line and never blocking
+  Accept, "Skip today" free of any follow-up, and a re-plan collapsing the old card to one line, its
+  approval refused. No "From:" row; a line appears only when an input could not be read.
 - **118.** People questions are section 2 of `design/planning-people/`, provisional until tested:
-  one tap answers with Undo and no confirm, email sources labelled amber (103), a new person provisional
-  until a second mention or his confirmation, and misspellings handled in "Someone I know…": a
-  search of everyone in the row, prefilled with the name, then one typo question (a hidden alias,
-  or a shown "also" name).
+  one tap answers with Undo and no confirm, email sources labelled amber (103), a new person
+  provisional until a second mention or his confirmation, and misspellings handled in "Someone I
+  know…": a search of everyone in the row, prefilled with the name, then one typo question (a hidden
+  alias, or a shown "also" name).
 - **119.** A person view is reached three ways: a name tapped in chat or on a card, the assistant
   answering with a link, and a People tab with search. The tab is kept despite screens retiring
   for chat, because it must work when the assistant is down or slow: search and the person view
   read local records with no model call.
 - **120.** The person view is section 3 of `design/planning-people/`: read-only with Undo and
-  "Wrong?" on its links, a source chip on every fact, and roles, keep-in-touch cadence and project or goal links
-  left to the people data prep. The People tab searches locally by text and spelling
-  closeness, one matcher shared with "Someone I know…" (118), never semantically: questions in
-  plain language go to the assistant.
+  "Wrong?" on its links, a source chip on every fact, and roles, keep-in-touch cadence and project
+  or goal links left to the people data prep. The People tab searches locally by text and spelling
+  closeness, one matcher shared with "Someone I know…" (118), never semantically: questions in plain
+  language go to the assistant.
 - **121.** A `USER` item in a `~/life` index is proposed once as a native task, keyed by its hub
   id, and once accepted omni-me owns its status and ignores that id in the index. The topic's
   next session closes the entry: SessionStart asks the server which ids were taken over (about a

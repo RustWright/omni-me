@@ -1,6 +1,6 @@
-//! The evening people questions (rulings 104, 118; `design/planning-people/` § 2). What is
-//! asked is worked out in core's `people::questions`; this lays it out. One tap answers, with Undo and no confirm,
-//! because every answer is an evidence event that can be cleared.
+//! The evening people questions (rulings 104, 118; `design/planning-people/` § 2). What is asked is
+//! worked out in core's `people::questions`; this lays it out. One tap answers, with Undo and no
+//! confirm, because every answer is an evidence event that can be cleared.
 
 use dioxus::prelude::*;
 

@@ -1,6 +1,6 @@
-//! The People tab and the person view (rulings 119, 120; `design/planning-people/` § 3). Both
-//! read local records with no model call, so they work with the assistant down. Read-only, except Undo and
-//! "Wrong?" on how a record was built.
+//! The People tab and the person view (rulings 119, 120; `design/planning-people/` § 3). Both read
+//! local records with no model call, so they work with the assistant down. Read-only, except Undo
+//! and "Wrong?" on how a record was built.
 
 use dioxus::prelude::*;
 
