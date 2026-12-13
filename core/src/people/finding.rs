@@ -284,7 +284,9 @@ async fn record(db: &Database, writer: &EventWriter, f: Finding) -> Result<Repor
         name: f.name,
         address: f.address,
     };
-    records::append(writer, EventType::MentionRecorded, &id, &payload).await?;
+    writer
+        .append_json(EventType::MentionRecorded, &id, &payload)
+        .await?;
     let mut report = Report {
         mentions: 1,
         ..Report::default()
@@ -295,7 +297,9 @@ async fn record(db: &Database, writer: &EventWriter, f: Finding) -> Result<Repor
             answer: MentionAnswer::Link { person_id },
             guessed: true,
         };
-        records::append(writer, EventType::MentionAnswered, &id, &answer).await?;
+        writer
+            .append_json(EventType::MentionAnswered, &id, &answer)
+            .await?;
         report.guessed = 1;
     }
     Ok(report)
@@ -1102,7 +1106,8 @@ mod tests {
             name: "Robert Chen".into(),
             provisional: false,
         };
-        records::append(&writer, EventType::PersonAdded, "bc", &added)
+        writer
+            .append_json(EventType::PersonAdded, "bc", &added)
             .await
             .unwrap();
         db.query(
@@ -1190,7 +1195,8 @@ mod tests {
             name: "Robert Chen".into(),
             provisional: false,
         };
-        records::append(&writer, EventType::PersonAdded, "bc", &added)
+        writer
+            .append_json(EventType::PersonAdded, "bc", &added)
             .await
             .unwrap();
         let written = "2026-11-24";

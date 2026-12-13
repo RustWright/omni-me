@@ -12,8 +12,8 @@ use super::plan::{self, AcceptedPlan};
 use crate::config::ResolvedConfig;
 use crate::db::Database;
 use crate::events::{
-    BLOCK_TIMER_COLUMNS, BlockTimerPayload, BlockTimerRow, EventType, EventWriter, NewEvent,
-    TimerState, TimerStep,
+    BLOCK_TIMER_COLUMNS, BlockTimerPayload, BlockTimerRow, EventType, EventWriter, TimerState,
+    TimerStep,
 };
 
 /// Prefix of a reminder's action id. The plugin reports only the action id on a tap, so the id
@@ -197,16 +197,8 @@ pub async fn time_block(
             TimerStep::Stop => EventType::BlockTimerStopped,
         };
         writer
-            .append_new(NewEvent {
-                id: None,
-                event_type: event_type.to_string(),
-                aggregate_id: payload.key(),
-                timestamp: Utc::now(),
-                device_id: writer.device_id().to_string(),
-                payload: serde_json::to_value(&payload).map_err(|e| e.to_string())?,
-            })
-            .await
-            .map_err(|e| e.to_string())?;
+            .append_json(event_type, &payload.key(), &payload)
+            .await?;
         return Ok(StartedBlock {
             title: b.title.clone(),
             when: format!(
@@ -260,7 +252,7 @@ mod tests {
 
     use super::*;
     use crate::config::{ALL_FEATURES, ConfigKey, ConfigValue};
-    use crate::events::{PlanningProjection, ProjectionRunner, SurrealEventStore};
+    use crate::events::{NewEvent, PlanningProjection, ProjectionRunner, SurrealEventStore};
     use crate::planning::fit::Block;
 
     const TZ: Tz = chrono_tz::America::Toronto;

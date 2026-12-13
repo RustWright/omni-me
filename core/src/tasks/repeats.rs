@@ -11,7 +11,7 @@ use surrealdb::types::SurrealValue;
 
 use super::RepeatRule;
 use crate::db::Database;
-use crate::events::{EventError, EventType, EventWriter, NewEvent, TaskCreatedPayload};
+use crate::events::{EventError, EventType, EventWriter, TaskCreatedPayload};
 
 /// One occurrence as the job needs it.
 #[derive(Debug, Clone, PartialEq, SurrealValue)]
@@ -109,18 +109,9 @@ pub async fn run(db: &Database, writer: &EventWriter, today: NaiveDate) -> Resul
     let all: Vec<Occurrence> = resp.take(0).map_err(|e| e.to_string())?;
     let next = next_occurrences(&all, today);
     for payload in &next {
-        let event = NewEvent {
-            id: None,
-            event_type: EventType::TaskCreated.to_string(),
-            aggregate_id: payload.task_id.clone(),
-            timestamp: Utc::now(),
-            device_id: writer.device_id().to_string(),
-            payload: serde_json::to_value(payload).map_err(|e| e.to_string())?,
-        };
         writer
-            .append_new(event)
-            .await
-            .map_err(|e: crate::events::WriteError| e.to_string())?;
+            .append_json(EventType::TaskCreated, &payload.task_id, payload)
+            .await?;
     }
     Ok(next.len())
 }

@@ -14,7 +14,7 @@ use super::{CalendarEvent, CalendarSource, Window};
 use crate::db::Database;
 use crate::events::{
     CalendarAnswer, CalendarAnsweredPayload, CalendarChangedPayload, CalendarReadPayload,
-    EventType, EventWriter, NewEvent,
+    EventType, EventWriter,
 };
 
 /// What a snapshot changes against what is recorded.
@@ -99,13 +99,9 @@ pub async fn sync_once(
         upserted: changes.upserted,
         removed: changes.removed,
     };
-    append(
-        writer,
-        EventType::CalendarChanged,
-        payload.source.clone(),
-        serde_json::to_value(&payload).map_err(|e| e.to_string())?,
-    )
-    .await?;
+    writer
+        .append_json(EventType::CalendarChanged, &payload.source, &payload)
+        .await?;
     Ok(outcome)
 }
 
@@ -271,14 +267,10 @@ async fn note_read(db: &Database, writer: &EventWriter, source: &str, error: Opt
         ok,
         error: error.cloned(),
     };
-    let value = match serde_json::to_value(&payload) {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!(error = %e, "calendar: could not encode a read status");
-            return;
-        }
-    };
-    if let Err(e) = append(writer, EventType::CalendarRead, source.to_string(), value).await {
+    if let Err(e) = writer
+        .append_json(EventType::CalendarRead, source, &payload)
+        .await
+    {
         tracing::warn!(error = %e, "calendar: could not record a read status");
     }
 }
@@ -290,13 +282,9 @@ pub const CALENDAR_ANSWER: &str = "calendar.answer";
 pub async fn record_answer(writer: &EventWriter, answer: CalendarAnswer) -> Result<(), String> {
     let payload = CalendarAnsweredPayload { answer };
     let key = payload.answer.key();
-    append(
-        writer,
-        EventType::CalendarAnswered,
-        key,
-        serde_json::to_value(&payload).map_err(|e| e.to_string())?,
-    )
-    .await
+    writer
+        .append_json(EventType::CalendarAnswered, &key, &payload)
+        .await
 }
 
 #[derive(SurrealValue)]
@@ -357,26 +345,6 @@ pub async fn answers(db: &Database) -> Result<Answers, String> {
         }
     }
     Ok(out)
-}
-
-async fn append(
-    writer: &EventWriter,
-    kind: EventType,
-    aggregate_id: String,
-    payload: serde_json::Value,
-) -> Result<(), String> {
-    writer
-        .append_new(NewEvent {
-            id: None,
-            event_type: kind.to_string(),
-            aggregate_id,
-            timestamp: Utc::now(),
-            device_id: writer.device_id().to_string(),
-            payload,
-        })
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

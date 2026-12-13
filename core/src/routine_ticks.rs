@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use surrealdb::types::SurrealValue;
 
 use crate::db::Database;
-use crate::events::{EventType, EventWriter, NewEvent, RoutineItemCompletedPayload};
+use crate::events::{EventType, EventWriter, RoutineItemCompletedPayload};
 use crate::llm::LlmClient;
 
 /// One stamped journal line.
@@ -339,17 +339,8 @@ async fn tick(
         source_line: Some(format!("{} {}", line.at.format("%H:%M"), line.text)),
     };
     writer
-        .append_new(NewEvent {
-            id: None,
-            event_type: EventType::RoutineItemCompleted.to_string(),
-            aggregate_id: item.item_id.clone(),
-            timestamp: Utc::now(),
-            device_id: writer.device_id().to_string(),
-            payload: serde_json::to_value(&payload).map_err(|e| e.to_string())?,
-        })
+        .append_json(EventType::RoutineItemCompleted, &item.item_id, &payload)
         .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 /// One day's evidence for the morning's length: when he started and when the routine ended.

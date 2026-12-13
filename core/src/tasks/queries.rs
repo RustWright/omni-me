@@ -7,7 +7,7 @@ use surrealdb::types::SurrealValue;
 use super::deadlines::{DeadlineFeed, parse_feed};
 use super::hub::{HubIndex, HubIndexError, parse_index};
 use crate::db::Database;
-use crate::events::{EventError, EventType, EventWriter, NewEvent, TaskModifiedPayload};
+use crate::events::{EventError, EventType, EventWriter, TaskModifiedPayload};
 
 #[derive(Debug)]
 pub enum IngestError {
@@ -50,18 +50,10 @@ pub async fn ingest(
     if last.as_deref() == Some(index.content_hash.as_str()) {
         return Ok((index, false));
     }
-    let payload = serde_json::to_value(&index).map_err(|e| IngestError::Store(e.to_string()))?;
     writer
-        .append_new(NewEvent {
-            id: None,
-            event_type: EventType::HubIndexReceived.to_string(),
-            aggregate_id: index.project.clone(),
-            timestamp: Utc::now(),
-            device_id: writer.device_id().to_string(),
-            payload,
-        })
+        .append_json(EventType::HubIndexReceived, &index.project, &index)
         .await
-        .map_err(|e| IngestError::Store(e.to_string()))?;
+        .map_err(IngestError::Store)?;
     Ok((index, true))
 }
 
@@ -224,13 +216,9 @@ pub async fn ingest_deadlines(
     if last.first() == Some(&feed.content_hash) {
         return Ok((false, 0));
     }
-    append(
-        writer,
-        EventType::DeadlineFeedReceived,
-        feed.source.clone(),
-        serde_json::to_value(feed).map_err(|e| e.to_string())?,
-    )
-    .await?;
+    writer
+        .append_json(EventType::DeadlineFeedReceived, &feed.source, feed)
+        .await?;
 
     #[derive(SurrealValue)]
     struct Attached {
@@ -265,36 +253,12 @@ pub async fn ingest_deadlines(
             due: Some(d.due.clone()),
             ..Default::default()
         };
-        append(
-            writer,
-            EventType::TaskModified,
-            task.task_id,
-            serde_json::to_value(&payload).map_err(|e| e.to_string())?,
-        )
-        .await?;
+        writer
+            .append_json(EventType::TaskModified, &task.task_id, &payload)
+            .await?;
         moved += 1;
     }
     Ok((true, moved))
-}
-
-async fn append(
-    writer: &EventWriter,
-    kind: EventType,
-    aggregate_id: String,
-    payload: serde_json::Value,
-) -> Result<(), String> {
-    writer
-        .append_new(NewEvent {
-            id: None,
-            event_type: kind.to_string(),
-            aggregate_id,
-            timestamp: Utc::now(),
-            device_id: writer.device_id().to_string(),
-            payload,
-        })
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 /// Fetch a feed's text. The address is a credential: never logged.
@@ -359,7 +323,7 @@ pub async fn poll_learn(
 mod tests {
     use super::*;
     use crate::config::ALL_FEATURES;
-    use crate::events::{ProjectionRunner, SurrealEventStore, TasksProjection};
+    use crate::events::{NewEvent, ProjectionRunner, SurrealEventStore, TasksProjection};
     use std::sync::Arc;
 
     async fn harness() -> (Database, EventWriter) {
@@ -494,15 +458,15 @@ size = "USER"
                 .unwrap(),
             (true, 0)
         );
-        append(
-            &writer,
-            EventType::TaskCreated,
-            "01Q3".into(),
-            serde_json::json!({"task_id": "01Q3", "title": "Quiz 3",
-                               "due": "2026-11-30 23:59", "deadline_uid": "quiz-3@learn"}),
-        )
-        .await
-        .unwrap();
+        writer
+            .append_json(
+                EventType::TaskCreated,
+                "01Q3",
+                &serde_json::json!({"task_id": "01Q3", "title": "Quiz 3",
+                                    "due": "2026-11-30 23:59", "deadline_uid": "quiz-3@learn"}),
+            )
+            .await
+            .unwrap();
         assert_eq!(
             ingest_deadlines(&db, &writer, &feed("2026-11-30 23:59"))
                 .await

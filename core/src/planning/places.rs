@@ -12,7 +12,7 @@ use surrealdb::types::SurrealValue;
 use crate::calendar::CalendarEvent;
 use crate::calendar::day::Answers;
 use crate::db::Database;
-use crate::events::{EventType, EventWriter, NewEvent, TravelTimeSetPayload};
+use crate::events::{EventType, EventWriter, TravelTimeSetPayload};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Place {
@@ -129,13 +129,9 @@ pub async fn load(db: &Database) -> Result<Places, String> {
 
 /// Creates or replaces a place. Setting one as home clears the flag on the rest.
 pub async fn set_place(writer: &EventWriter, place: &Place) -> Result<(), String> {
-    append(
-        writer,
-        EventType::PlaceSet,
-        place.name.clone(),
-        serde_json::to_value(place).map_err(|e| e.to_string())?,
-    )
-    .await
+    writer
+        .append_json(EventType::PlaceSet, &place.name, place)
+        .await
 }
 
 /// Records his estimate of the trip between two places.
@@ -151,33 +147,9 @@ pub async fn set_travel(
         minutes,
     };
     let (x, y) = pair(a, b);
-    append(
-        writer,
-        EventType::TravelTimeSet,
-        format!("{x}/{y}"),
-        serde_json::to_value(&payload).map_err(|e| e.to_string())?,
-    )
-    .await
-}
-
-async fn append(
-    writer: &EventWriter,
-    kind: EventType,
-    aggregate_id: String,
-    payload: serde_json::Value,
-) -> Result<(), String> {
     writer
-        .append_new(NewEvent {
-            id: None,
-            event_type: kind.to_string(),
-            aggregate_id,
-            timestamp: chrono::Utc::now(),
-            device_id: writer.device_id().to_string(),
-            payload,
-        })
+        .append_json(EventType::TravelTimeSet, &format!("{x}/{y}"), &payload)
         .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

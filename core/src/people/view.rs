@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use surrealdb::types::SurrealValue;
 
 use super::matcher;
-use super::records::{self, Person, append};
+use super::records::{self, Person};
 use super::{
     AddressConfirmedPayload, FactKind, MentionAnswer, MentionAnsweredPayload,
     MentionExcludedPayload,
@@ -556,13 +556,9 @@ pub async fn undo(writer: &EventWriter, undo: &Undo) -> Result<(), String> {
     };
     match undo {
         Undo::Answer { mention_id } => {
-            append(
-                writer,
-                EventType::MentionAnswered,
-                mention_id,
-                &clear(mention_id),
-            )
-            .await
+            writer
+                .append_json(EventType::MentionAnswered, mention_id, &clear(mention_id))
+                .await
         }
         Undo::Wrong {
             mention_id,
@@ -573,20 +569,16 @@ pub async fn undo(writer: &EventWriter, undo: &Undo) -> Result<(), String> {
                 person_id: person_id.clone(),
                 excluded: true,
             };
-            append(
-                writer,
-                EventType::MentionExcluded,
-                &format!("{mention_id}/{person_id}"),
-                &x,
-            )
-            .await?;
-            append(
-                writer,
-                EventType::MentionAnswered,
-                mention_id,
-                &clear(mention_id),
-            )
-            .await
+            writer
+                .append_json(
+                    EventType::MentionExcluded,
+                    &format!("{mention_id}/{person_id}"),
+                    &x,
+                )
+                .await?;
+            writer
+                .append_json(EventType::MentionAnswered, mention_id, &clear(mention_id))
+                .await
         }
         Undo::Address { address, person_id } => {
             let p = AddressConfirmedPayload {
@@ -594,7 +586,9 @@ pub async fn undo(writer: &EventWriter, undo: &Undo) -> Result<(), String> {
                 address: address.clone(),
                 confirmed: false,
             };
-            append(writer, EventType::AddressConfirmed, address, &p).await
+            writer
+                .append_json(EventType::AddressConfirmed, address, &p)
+                .await
         }
         Undo::Exclusion {
             mention_id,
@@ -605,19 +599,21 @@ pub async fn undo(writer: &EventWriter, undo: &Undo) -> Result<(), String> {
                 person_id: person_id.clone(),
                 excluded: false,
             };
-            append(
-                writer,
-                EventType::MentionExcluded,
-                &format!("{mention_id}/{person_id}"),
-                &x,
-            )
-            .await
+            writer
+                .append_json(
+                    EventType::MentionExcluded,
+                    &format!("{mention_id}/{person_id}"),
+                    &x,
+                )
+                .await
         }
         Undo::Fact { fact_id } => {
             let p = super::FactRetractedPayload {
                 fact_id: fact_id.clone(),
             };
-            append(writer, EventType::FactRetracted, fact_id, &p).await
+            writer
+                .append_json(EventType::FactRetracted, fact_id, &p)
+                .await
         }
     }
 }
@@ -644,7 +640,9 @@ mod tests {
             name: "Robert Chen".into(),
             provisional: false,
         };
-        append(&w, EventType::PersonAdded, "rc", &p).await.unwrap();
+        w.append_json(EventType::PersonAdded, "rc", &p)
+            .await
+            .unwrap();
         let source = SourceRef {
             kind: SourceKind::Email,
             id: "doc1".into(),
@@ -657,7 +655,7 @@ mod tests {
             name: "Robert Chen".into(),
             address: Some("rc@example.com".into()),
         };
-        append(&w, EventType::MentionRecorded, "m1", &m)
+        w.append_json(EventType::MentionRecorded, "m1", &m)
             .await
             .unwrap();
         let guess = MentionAnsweredPayload {
@@ -667,7 +665,7 @@ mod tests {
             },
             guessed: true,
         };
-        append(&w, EventType::MentionAnswered, "m1", &guess)
+        w.append_json(EventType::MentionAnswered, "m1", &guess)
             .await
             .unwrap();
 
@@ -708,7 +706,9 @@ mod tests {
             name: "Sarah Okafor".into(),
             provisional: false,
         };
-        append(&w, EventType::PersonAdded, "so", &p).await.unwrap();
+        w.append_json(EventType::PersonAdded, "so", &p)
+            .await
+            .unwrap();
         let f = crate::people::FactRecordedPayload {
             fact_id: "f1".into(),
             person_id: "so".into(),
@@ -717,7 +717,9 @@ mod tests {
             as_of: "2026-10-01".parse().unwrap(),
             cites: None,
         };
-        append(&w, EventType::FactRecorded, "f1", &f).await.unwrap();
+        w.append_json(EventType::FactRecorded, "f1", &f)
+            .await
+            .unwrap();
 
         let v = person(&db, "so").await.unwrap().unwrap();
         let today = format!("you, {}", day(Utc::now().date_naive()));

@@ -125,6 +125,20 @@ impl EventWriter {
         .await
     }
 
+    /// [`Self::append`] for a typed payload, with the error as text for the command layer.
+    pub async fn append_json(
+        &self,
+        event_type: EventType,
+        aggregate_id: &str,
+        payload: &impl serde::Serialize,
+    ) -> Result<(), String> {
+        let payload = serde_json::to_value(payload).map_err(|e| e.to_string())?;
+        self.append(event_type, aggregate_id.to_string(), payload)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// The batch twin of [`Self::append_new`].
     pub async fn append_batch(&self, events: Vec<NewEvent>) -> Result<Vec<Event>, WriteError> {
         // All-or-nothing, like the server's push validation: a batch that is half

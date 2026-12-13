@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use surrealdb::types::SurrealValue;
 
 use super::matcher::{self, normalise};
-use super::records::{self, Person, append};
+use super::records::{self, Person};
 use super::view;
 use super::{
     AddressConfirmedPayload, MentionAnswer, MentionAnsweredPayload, PersonAddedPayload, fnv1a,
@@ -545,7 +545,9 @@ async fn answer_with(
         answer,
         guessed: false,
     };
-    append(writer, EventType::MentionAnswered, mention_id, &p).await
+    writer
+        .append_json(EventType::MentionAnswered, mention_id, &p)
+        .await
 }
 
 /// Linking an email mention confirms its address (ruling 103), so later mail from it that
@@ -559,7 +561,9 @@ async fn confirm(writer: &EventWriter, m: &MentionRow, person_id: &str) -> Resul
         address: address.clone(),
         confirmed: true,
     };
-    append(writer, EventType::AddressConfirmed, address, &p).await
+    writer
+        .append_json(EventType::AddressConfirmed, address, &p)
+        .await
 }
 
 /// His answer in force on a mention: none when open, cleared, or only guessed.
@@ -645,7 +649,7 @@ pub async fn reply(
                 name: m.name.trim().to_string(),
                 provisional: true,
             };
-            append(writer, EventType::PersonAdded, &id, &p).await?;
+            writer.append_json(EventType::PersonAdded, &id, &p).await?;
             (
                 MentionAnswer::Link {
                     person_id: id.clone(),
@@ -735,7 +739,9 @@ async fn undo(
         address: address.clone(),
         confirmed: false,
     };
-    append(writer, EventType::AddressConfirmed, address, &p).await
+    writer
+        .append_json(EventType::AddressConfirmed, address, &p)
+        .await
 }
 
 #[cfg(test)]
@@ -774,7 +780,7 @@ mod tests {
             name: name.into(),
             provisional: false,
         };
-        append(w, EventType::PersonAdded, id, &p).await.unwrap();
+        w.append_json(EventType::PersonAdded, id, &p).await.unwrap();
     }
 
     async fn said(
@@ -799,7 +805,7 @@ mod tests {
             name: name.into(),
             address: address.map(str::to_string),
         };
-        append(w, EventType::MentionRecorded, &id, &p)
+        w.append_json(EventType::MentionRecorded, &id, &p)
             .await
             .unwrap();
         id
@@ -1079,7 +1085,7 @@ mod tests {
             },
             guessed: true,
         };
-        append(&w, EventType::MentionAnswered, &m, &guess)
+        w.append_json(EventType::MentionAnswered, &m, &guess)
             .await
             .unwrap();
         let now = at("2026-11-27T19:30:00Z");

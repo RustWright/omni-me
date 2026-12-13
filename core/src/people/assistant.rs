@@ -240,7 +240,6 @@ mod tests {
         DocumentsProjection, EventType, EventWriter, NotesProjection, PeopleProjection,
         ProjectionRunner, SurrealEventStore, TasksProjection,
     };
-    use crate::people::records::append;
     use crate::people::{
         FactRecordedPayload, MentionAnswer, MentionAnsweredPayload, MentionRecordedPayload,
         PersonAddedPayload, SourceRef, mention_id,
@@ -272,7 +271,9 @@ mod tests {
             name: "Sarah Okafor".into(),
             provisional: false,
         };
-        append(w, EventType::PersonAdded, "so", &p).await.unwrap();
+        w.append_json(EventType::PersonAdded, "so", &p)
+            .await
+            .unwrap();
         let source = SourceRef {
             kind: SourceKind::Journal,
             id: "2026-11-19".into(),
@@ -287,7 +288,7 @@ mod tests {
             name: "Sarah".into(),
             address: None,
         };
-        append(w, EventType::MentionRecorded, &id, &m)
+        w.append_json(EventType::MentionRecorded, &id, &m)
             .await
             .unwrap();
         let a = MentionAnsweredPayload {
@@ -297,7 +298,7 @@ mod tests {
             },
             guessed: false,
         };
-        append(w, EventType::MentionAnswered, &id, &a)
+        w.append_json(EventType::MentionAnswered, &id, &a)
             .await
             .unwrap();
         let f = FactRecordedPayload {
@@ -308,7 +309,9 @@ mod tests {
             as_of: "2026-10-01".parse().unwrap(),
             cites: None,
         };
-        append(w, EventType::FactRecorded, "f1", &f).await.unwrap();
+        w.append_json(EventType::FactRecorded, "f1", &f)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

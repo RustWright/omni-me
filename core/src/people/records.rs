@@ -2,36 +2,14 @@
 
 use std::collections::HashMap;
 
-use chrono::Utc;
 use serde::Serialize;
 use surrealdb::types::SurrealValue;
 
 use super::{FactRecordedPayload, MentionAnswer};
 use crate::db::Database;
-use crate::events::{EventType, EventWriter, NewEvent};
 
 /// Longest merge chain followed; past it the record is treated as its own (a cycle).
 const MAX_MERGE_HOPS: usize = 16;
-
-pub async fn append(
-    writer: &EventWriter,
-    kind: EventType,
-    aggregate_id: &str,
-    payload: &impl Serialize,
-) -> Result<(), String> {
-    writer
-        .append_new(NewEvent {
-            id: None,
-            event_type: kind.to_string(),
-            aggregate_id: aggregate_id.to_string(),
-            timestamp: Utc::now(),
-            device_id: writer.device_id().to_string(),
-            payload: serde_json::to_value(payload).map_err(|e| e.to_string())?,
-        })
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
 
 #[derive(Debug, Clone, SurrealValue)]
 struct PersonRow {
@@ -247,7 +225,9 @@ mod tests {
 
     use super::*;
     use crate::config::ALL_FEATURES;
-    use crate::events::{PeopleProjection, ProjectionRunner, SurrealEventStore};
+    use crate::events::{
+        EventType, EventWriter, PeopleProjection, ProjectionRunner, SurrealEventStore,
+    };
     use crate::people::{
         MentionAnsweredPayload, MentionRecordedPayload, PersonAddedPayload, PersonMergeSetPayload,
         SourceKind, SourceRef, mention_id,
@@ -268,7 +248,7 @@ mod tests {
             name: name.into(),
             provisional,
         };
-        append(w, EventType::PersonAdded, id, &p).await.unwrap();
+        w.append_json(EventType::PersonAdded, id, &p).await.unwrap();
     }
 
     async fn mention(w: &EventWriter, day: &str, line: &str, name: &str) -> String {
@@ -285,7 +265,7 @@ mod tests {
             name: name.into(),
             address: None,
         };
-        append(w, EventType::MentionRecorded, &id, &p)
+        w.append_json(EventType::MentionRecorded, &id, &p)
             .await
             .unwrap();
         id
@@ -297,7 +277,7 @@ mod tests {
             answer,
             guessed,
         };
-        append(w, EventType::MentionAnswered, mention, &p)
+        w.append_json(EventType::MentionAnswered, mention, &p)
             .await
             .unwrap();
     }
@@ -420,7 +400,7 @@ mod tests {
             from: "bob".into(),
             into: into.map(str::to_string),
         };
-        append(&w, EventType::PersonMergeSet, "bob", &merge(Some("bobby")))
+        w.append_json(EventType::PersonMergeSet, "bob", &merge(Some("bobby")))
             .await
             .unwrap();
         let merged = everyone(&db).await.unwrap();
@@ -430,7 +410,7 @@ mod tests {
         assert_eq!(merged[0].merged, vec!["bob".to_string()]);
         assert_eq!(resolve(&db, "bob").await.unwrap(), "bobby");
 
-        append(&w, EventType::PersonMergeSet, "bob", &merge(None))
+        w.append_json(EventType::PersonMergeSet, "bob", &merge(None))
             .await
             .unwrap();
         let apart = everyone(&db).await.unwrap();
@@ -454,7 +434,7 @@ mod tests {
                 from: from.into(),
                 into: Some(into.into()),
             };
-            append(&w, EventType::PersonMergeSet, from, &merge)
+            w.append_json(EventType::PersonMergeSet, from, &merge)
                 .await
                 .unwrap();
         }
