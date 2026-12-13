@@ -418,6 +418,9 @@ struct Reference {
 
 /// From the nightly runs, newest first: whether one today already uploaded an export (any
 /// outcome counts: "done tonight" means an upload happened), and the last accepted export.
+///
+/// A held run records the size it was held against, so a hold outlasting the window carries
+/// itself forward instead of expiring into an accepted shrink.
 fn nightly_state(
     runs: &[crate::jobs::runs::RunRecord],
     today: chrono::NaiveDate,
@@ -429,7 +432,7 @@ fn nightly_state(
         .iter()
         .filter(uploaded)
         .any(|r| r.ended_at.date_naive() == today);
-    let reference = runs
+    let accepted = runs
         .iter()
         .filter(uploaded)
         .find(|r| !r.counts.contains_key(HELD))
@@ -437,7 +440,14 @@ fn nightly_state(
             bytes: r.counts["db_export_bytes"],
             at: r.ended_at,
         });
-    (done, reference)
+    let still_held = || {
+        runs.iter()
+            .filter(uploaded)
+            .filter_map(|r| r.counts.get(HELD).map(|&bytes| (bytes, r.ended_at)))
+            .last()
+            .map(|(bytes, at)| Reference { bytes, at })
+    };
+    (done, accepted.or_else(still_held))
 }
 
 /// Whether an export of `bytes` is held against `reference`: under half of it, and no wipe
@@ -464,6 +474,7 @@ async fn wiped_since(db: &Database, at: chrono::DateTime<Utc>) -> Result<bool, S
 
 /// Tonight's pass. `counts` is filled as it goes, so a pass that fails after its upload still
 /// records the upload, and the nightly does not run again tonight.
+#[allow(clippy::too_many_arguments)]
 async fn nightly(
     rc: &Rclone,
     cfg: &BackupConfig,
@@ -471,6 +482,7 @@ async fn nightly(
     paths: &BackupPaths,
     sample_from: &[String],
     reference: Option<Reference>,
+    prune: bool,
     counts: &mut BTreeMap<String, u64>,
 ) -> Result<NightlyPass, String> {
     let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
@@ -485,6 +497,7 @@ async fn nightly(
         paths,
         sample_from,
         reference,
+        prune,
         &stamp,
         &dir,
         counts,
@@ -529,6 +542,7 @@ async fn nightly_in(
     paths: &BackupPaths,
     sample_from: &[String],
     reference: Option<Reference>,
+    prune: bool,
     stamp: &str,
     dir: &Path,
     counts: &mut BTreeMap<String, u64>,
@@ -610,7 +624,7 @@ async fn nightly_in(
 
     // Pruning runs only after tonight's copies are safely up. A held shrink keeps every older
     // export until an export is back over half, or a wipe of his explains the drop.
-    if held.is_none() {
+    if held.is_none() && prune {
         rc.run(&["delete", "db:", "--min-age", KEEP]).await?;
     }
     rc.run(&["delete", "config:", "--min-age", KEEP, "--rmdirs"])
@@ -738,15 +752,17 @@ impl BackupJob {
         run.counts = counts;
         self.record(run).await;
 
-        let history = match self
+        // Unreadable history leaves no reference to hold a shrink against, so that night
+        // uploads but prunes nothing: the hold fails closed.
+        let (history, prune) = match self
             .runs
             .since(JOB, Utc::now() - chrono::Duration::days(HISTORY_DAYS))
             .await
         {
-            Ok(runs) => runs,
+            Ok(runs) => (runs, true),
             Err(e) => {
-                tracing::warn!(error = %e, "backup: nightly history unreadable; running it");
-                Vec::new()
+                tracing::warn!(error = %e, "backup: nightly history unreadable; running it, no pruning");
+                (Vec::new(), false)
             }
         };
         let (done, reference) = nightly_state(&history, Utc::now().date_naive());
@@ -762,6 +778,7 @@ impl BackupJob {
             &self.paths,
             &sample,
             reference,
+            prune,
             &mut counts,
         )
         .await;
@@ -983,6 +1000,14 @@ mod tests {
         let (done, reference) = nightly_state(&runs, today);
         assert!(!done);
         assert_eq!(reference.map(|r| r.bytes), Some(100));
+
+        // The accepted run has aged out of the window: the hold carries itself forward.
+        let (_, reference) = nightly_state(&runs[..1], today);
+        assert_eq!(
+            reference.map(|r| r.bytes),
+            Some(100),
+            "an expired reference let a held shrink through"
+        );
     }
 
     #[test]
