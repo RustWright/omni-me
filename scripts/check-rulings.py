@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a `ruling N (RULINGS.md)` citation points at a number RULINGS.md no longer has.
+"""Fail when a ruling citation points at a number RULINGS.md no longer has.
 
 Also fails on a number listed twice. Scans every tracked text file, so a cleanup that
 drops a cited ruling cannot pass without changing the code that depends on it.
@@ -10,9 +10,19 @@ import subprocess
 import sys
 
 LISTED = re.compile(r"^- \*\*(\d+)\.\*\*", re.MULTILINE)
-# Case-insensitive, and tolerant of a comment line break between the number and the file:
-# "Ruling 39" opening a sentence, or "ruling 39" wrapped onto the next `//` line, still counts.
-CITED = re.compile(r"ruling (\d+)\s+(?://[/!]?\s*)?\(RULINGS\.md\)", re.IGNORECASE)
+# Every form in use, case-insensitive: "ruling 39 (RULINGS.md)", "(ruling 107)",
+# "rulings 124, 136 and 137", "rulings 96–117, 125–126". A date ("ruling 2026-10-10") is not one.
+ONE = r"\d+\b(?!-\d\d-)(?:\s*[-–]\s*\d+\b)?"
+SEP = r"(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)"
+CITED = re.compile(rf"\brulings?\s+({ONE}(?:{SEP}{ONE})*)", re.IGNORECASE)
+NUMBER = re.compile(r"(\d+)(?:\s*[-–]\s*(\d+))?")
+
+
+def numbers_in(citation: str) -> list[int]:
+    out = []
+    for low, high in NUMBER.findall(citation):
+        out.extend(range(int(low), int(high or low) + 1))
+    return out
 
 
 def main() -> int:
@@ -32,10 +42,11 @@ def main() -> int:
         except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
             continue
         for m in CITED.finditer(text):
-            cited += 1
-            if int(m.group(1)) not in numbers:
-                line = text.count("\n", 0, m.start()) + 1
-                errors.append(f"{path}:{line}: cites ruling {m.group(1)}, not in RULINGS.md")
+            for n in numbers_in(m.group(1)):
+                cited += 1
+                if n not in numbers:
+                    line = text.count("\n", 0, m.start()) + 1
+                    errors.append(f"{path}:{line}: cites ruling {n}, not in RULINGS.md")
 
     for e in errors:
         print(e, file=sys.stderr)
