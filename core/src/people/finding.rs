@@ -880,10 +880,7 @@ pub async fn run(
 ) -> Result<Report, String> {
     let people = records::everyone(db).await?;
     let window = [today - chrono::Duration::days(1), today];
-    let since = window[0]
-        .and_hms_opt(0, 0, 0)
-        .and_then(|t| t.and_local_timezone(tz).earliest())
-        .map_or_else(Utc::now, |t| t.with_timezone(&Utc));
+    let since = crate::calendar::day_start(window[0], tz);
     let mut dates = late_journal_days(db, since).await?;
     dates.retain(|d| !window.contains(d));
     dates.extend(window);

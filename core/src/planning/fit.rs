@@ -3,7 +3,7 @@
 //! Plain code the planning model calls as tools; the model never does this arithmetic (ruling
 //! 112). Rationale: `docs/src/planning.md` § Free time.
 
-use chrono::{DateTime, Duration, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveTime, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
@@ -32,15 +32,10 @@ pub fn day_window(
 ) -> Option<DayWindow> {
     let start = first_activity + Duration::minutes(i64::from(morning_min));
     let local = start.with_timezone(&tz);
-    let mut bed = tz
-        .from_local_datetime(&local.date_naive().and_time(bedtime))
-        .earliest()?
-        .with_timezone(&Utc);
+    // Through `at_local`, so a bedtime the clock skips still gives a window.
+    let mut bed = crate::calendar::at_local(local.date_naive(), bedtime, tz);
     if bed <= start {
-        bed = tz
-            .from_local_datetime(&(local.date_naive() + Duration::days(1)).and_time(bedtime))
-            .earliest()?
-            .with_timezone(&Utc);
+        bed = crate::calendar::at_local(local.date_naive() + Duration::days(1), bedtime, tz);
     }
     let end = bed - Duration::minutes(i64::from(evening_min));
     (end > start).then_some(DayWindow { start, end })
@@ -324,6 +319,18 @@ mod tests {
 
     fn at(s: &str) -> DateTime<Utc> {
         s.parse().unwrap()
+    }
+
+    /// On the night clocks spring forward, 02:00-03:00 does not exist in Toronto. A bedtime
+    /// inside it moves an hour on rather than leaving the day with no window, and no plan
+    /// (review B-W2).
+    #[test]
+    fn a_bedtime_the_clock_skips_still_gives_a_window() {
+        let bedtime = NaiveTime::from_hms_opt(2, 30, 0).unwrap();
+        // 09:00 EST on 2026-03-07; bed falls on the 8th, inside its skipped hour.
+        let w = day_window(at("2026-03-07T14:00:00Z"), 60, bedtime, 30, TZ).unwrap();
+        // 03:30 EDT on the 8th is 07:30Z; minus the 30-minute evening.
+        assert_eq!(w.end, at("2026-03-08T07:00:00Z"));
     }
 
     fn places() -> Places {

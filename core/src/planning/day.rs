@@ -2,7 +2,7 @@
 //! lengths, his first activity, the calendar, his answers and his places (rulings 98, 114).
 //! Rationale: `docs/src/planning.md` § The day's inputs.
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use chrono_tz::Tz;
 
 use super::fit::{self, Block, DayWindow, FreeTime, Refusal};
@@ -41,12 +41,8 @@ impl Shape {
 
     /// The fallback hour on `day`, as an instant.
     pub fn fallback(&self, day: NaiveDate) -> DateTime<Utc> {
-        let at =
-            day.and_time(NaiveTime::from_hms_opt(self.fallback_hour, 0, 0).unwrap_or_default());
-        self.tz
-            .from_local_datetime(&at)
-            .earliest()
-            .map_or_else(|| day_start(day, self.tz), |t| t.with_timezone(&Utc))
+        let hour = NaiveTime::from_hms_opt(self.fallback_hour, 0, 0).unwrap_or_default();
+        crate::calendar::at_local(day, hour, self.tz)
     }
 }
 

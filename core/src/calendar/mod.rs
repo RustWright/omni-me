@@ -76,7 +76,13 @@ impl CalendarEvent {
 /// Local midnight of `day` in `tz`, as an instant. A midnight skipped by a clock change takes
 /// the first instant that exists that day.
 pub fn day_start(day: NaiveDate, tz: Tz) -> DateTime<Utc> {
-    let naive = day.and_time(NaiveTime::MIN);
+    at_local(day, NaiveTime::MIN, tz)
+}
+
+/// `time` on `day` in `tz`, as an instant: the one conversion every local time goes through.
+/// A time the clock skips moves an hour on, and a repeated one takes its first instance.
+pub fn at_local(day: NaiveDate, time: NaiveTime, tz: Tz) -> DateTime<Utc> {
+    let naive = day.and_time(time);
     match tz.from_local_datetime(&naive) {
         chrono::LocalResult::Single(t) => t.with_timezone(&Utc),
         chrono::LocalResult::Ambiguous(first, _) => first.with_timezone(&Utc),

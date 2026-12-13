@@ -329,12 +329,7 @@ async fn tick(
     line: &JournalLine,
     tz: Tz,
 ) -> Result<(), String> {
-    let completed_at = line
-        .at
-        .and_local_timezone(tz)
-        .earliest()
-        .map(|t| t.with_timezone(&Utc))
-        .unwrap_or_else(|| DateTime::<Utc>::from_naive_utc_and_offset(line.at, Utc));
+    let completed_at = crate::calendar::at_local(line.at.date(), line.at.time(), tz);
     let payload = RoutineItemCompletedPayload {
         item_id: item.item_id.clone(),
         group_id: item.group_id.clone(),

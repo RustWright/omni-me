@@ -5,7 +5,7 @@
 //! Proposed, skipped, lapsed and superseded are read off the proposal and its decision; only an
 //! accepted plan writes a record of its own, `day_plan_accepted`, which reminders and the view read.
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use surrealdb::types::SurrealValue;
@@ -102,9 +102,7 @@ pub struct AcceptedPlan {
 }
 
 fn local(date: NaiveDate, t: NaiveTime, tz: Tz) -> DateTime<Utc> {
-    tz.from_local_datetime(&date.and_time(t))
-        .earliest()
-        .map_or_else(|| date.and_time(t).and_utc(), |x| x.with_timezone(&Utc))
+    crate::calendar::at_local(date, t, tz)
 }
 
 /// Local block texts on `date` as instants. A time before the day's window that fits after

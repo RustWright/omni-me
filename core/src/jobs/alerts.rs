@@ -6,7 +6,7 @@
 //! re-sending one and gives slice 3 the record to measure the weekly budget from.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveTime, Utc};
 use chrono_tz::Tz;
 use std::sync::Arc;
 use surrealdb::types::SurrealValue;
@@ -192,15 +192,11 @@ pub fn quiet_until(now: DateTime<Utc>, tz: Tz, start: u32, end: u32) -> Option<D
     if hour >= end {
         day = day.succ_opt()?;
     }
-    let end_local = day.and_time(NaiveTime::from_hms_opt(end, 0, 0)?);
-    // A DST gap at the end hour falls back to an hour later rather than never.
-    tz.from_local_datetime(&end_local)
-        .earliest()
-        .or_else(|| {
-            tz.from_local_datetime(&(end_local + Duration::hours(1)))
-                .earliest()
-        })
-        .map(|t| t.with_timezone(&Utc))
+    Some(crate::calendar::at_local(
+        day,
+        NaiveTime::from_hms_opt(end, 0, 0)?,
+        tz,
+    ))
 }
 
 /// The end of the current quiet window under `config`.
