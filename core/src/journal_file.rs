@@ -183,6 +183,11 @@ impl JournalFile {
             .await
             .map_err(|e| EventError::Validation(format!("load txn {txn_id}: {e}")))?
         {
+            Some(row) if row.removed || row.superseded_by.is_some() => {
+                self.remove_transaction(txn_id).await
+            }
+            // An edit that folded before the create: nothing to render until it lands.
+            Some(row) if row.date.is_empty() => Ok(()),
             Some(row) => {
                 let block = render_transaction_from_row(&row)?;
                 self.rewrite_transaction(txn_id, &block).await
@@ -213,8 +218,9 @@ impl Projection for JournalFile {
         Self::NAME
     }
 
+    // 2: a create renders the budget row, so one arriving after its delete or merge stays out.
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     async fn init_schema(&self, _db: &Database) -> Result<(), EventError> {
@@ -232,8 +238,20 @@ impl Projection for JournalFile {
                     serde_json::from_value(event.payload.clone()).map_err(|e| {
                         EventError::Validation(format!("bad transaction_recorded payload: {e}"))
                     })?;
-                self.append_transaction(&payload.txn_id, &render_transaction(&payload))
+                // The budget row folds first and holds every later edit, delete and merge,
+                // so a create arriving after them renders what they left, or nothing.
+                // Without a row, or a table (this projection alone), the payload is all there is.
+                let held = queries::get_transaction(db, &payload.txn_id)
                     .await
+                    .ok()
+                    .flatten();
+                match held {
+                    Some(_) => self.rerender_transaction(&payload.txn_id, db).await,
+                    None => {
+                        self.append_transaction(&payload.txn_id, &render_transaction(&payload))
+                            .await
+                    }
+                }
             }
             "account_added" => {
                 let payload: AccountAddedPayload = serde_json::from_value(event.payload.clone())

@@ -2,6 +2,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
+use super::lww;
 use super::projection::{Projection, SearchIndex};
 use super::record_type_projection::journal_record_type;
 use super::store::{Event, EventError};
@@ -25,11 +26,9 @@ impl Projection for NotesProjection {
         Self::NAME
     }
 
-    // 3: `generic_note_appended` and the `applied_appends` column it folds
-    // through. The bump is what replays the log into the new shape rather than
-    // leaving existing notes without the column.
+    // 4: body, title, closed and derived fields fold by edit time (ruling 140).
     fn version(&self) -> u32 {
-        3
+        4
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -81,6 +80,7 @@ impl Projection for NotesProjection {
              DEFINE FIELD IF NOT EXISTS applied_appends.* ON generic_notes TYPE string;",
         )
         .await?.check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
 
         Ok(())
     }
@@ -117,7 +117,7 @@ impl Projection for NotesProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(db, &["journal_entries", "generic_notes"]).await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -137,83 +137,84 @@ impl Projection for NotesProjection {
 }
 
 impl NotesProjection {
-    async fn on_journal_created(&self, event: &Event, db: &Database) -> Result<(), EventError> {
-        // The journal record id IS the date (== aggregate_id, now deterministic).
-        // UPSERT — not CREATE — so a second "created" for the same day (the other
-        // device's create, pulled in) CONVERGES on the one row instead of erroring
-        // on a duplicate key, and so a rebuild (which replays creates) is
-        // idempotent. `?? existing` guards preserve any further-along state
-        // (closed/tags/summary/created_at) an earlier-applied event already set.
+    /// Every journal write: the row exists after it, with defaults only where nothing was held,
+    /// then `guarded` sets the fields this event carries if it is the latest edit of them.
+    /// UPSERT keyed on the date, so two devices' creates converge and a rebuild is idempotent.
+    async fn write_journal(
+        &self,
+        event: &Event,
+        db: &Database,
+        legacy_properties: Option<serde_json::Value>,
+        field: &str,
+        set: &str,
+        bind: impl FnOnce(lww::Query<'_>) -> lww::Query<'_>,
+    ) -> Result<(), EventError> {
         let date = event.aggregate_id.clone();
-        let raw_text = event.payload["raw_text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let legacy_properties = event.payload.get("legacy_properties").cloned();
-        let record_type = journal_record_type(db).await;
-        let complete = is_complete(&raw_text, &record_type.required_keys());
-        let ts = event.timestamp.to_rfc3339();
-
-        db.query(
-            "UPSERT type::record('journal_entries', $date) SET
-                journal_id = $date,
-                date = $date,
-                raw_text = $raw_text,
-                complete = $complete,
-                tags = tags ?? [],
-                summary = summary ?? NONE,
-                closed = closed ?? false,
-                legacy_properties = $legacy_properties ?? legacy_properties ?? NONE,
-                created_at = created_at ?? type::datetime($ts),
-                updated_at = type::datetime($ts)",
-        )
-        .bind(("date", date))
-        .bind(("raw_text", raw_text))
-        .bind(("complete", complete))
-        .bind(("legacy_properties", legacy_properties))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
+        let sql = lww::transaction(&[
+            format!(
+                "UPSERT type::record('journal_entries', $date) SET
+                    journal_id = $date,
+                    date = $date,
+                    raw_text = raw_text ?? '',
+                    complete = complete ?? false,
+                    tags = tags ?? [],
+                    summary = summary ?? NONE,
+                    closed = closed ?? false,
+                    legacy_properties = $legacy_properties ?? legacy_properties ?? NONE,
+                    {},
+                    {};",
+                lww::KEEP_EARLIEST_CREATED_AT,
+                lww::TOUCH_UPDATED_AT
+            ),
+            lww::guarded(
+                "journal_entries",
+                "stamp",
+                "key",
+                &format!("UPDATE type::record('journal_entries', $date) SET {set}"),
+            ),
+        ]);
+        let q = db
+            .query(sql)
+            .bind(("stamp", lww::stamp_id("journal_entries", &date, field)))
+            .bind(("key", lww::edit_key(event)))
+            .bind(("date", date))
+            .bind(("legacy_properties", legacy_properties))
+            .bind(("ts", event.timestamp.to_rfc3339()));
+        bind(q).await?.check()?;
         Ok(())
     }
 
+    async fn on_journal_created(&self, event: &Event, db: &Database) -> Result<(), EventError> {
+        let legacy_properties = event.payload.get("legacy_properties").cloned();
+        self.on_journal_body(event, db, legacy_properties).await
+    }
+
     async fn on_journal_updated(&self, event: &Event, db: &Database) -> Result<(), EventError> {
-        // Route by the date-keyed record id (== aggregate_id), and UPSERT (not a
-        // bare `UPDATE ... WHERE journal_id`) so a body edit still MATERIALIZES a
-        // full valid row when this device never saw the create — the "content
-        // edits don't materialize on sync" bug, where an incoming update matched
-        // no row (the other device minted a different journal_id) or the create
-        // was lost to the old fail-fast batch abort. Preserve closed/tags/summary.
-        let date = event.aggregate_id.clone();
+        self.on_journal_body(event, db, None).await
+    }
+
+    /// A create or an autosave: both carry the whole body.
+    async fn on_journal_body(
+        &self,
+        event: &Event,
+        db: &Database,
+        legacy_properties: Option<serde_json::Value>,
+    ) -> Result<(), EventError> {
         let raw_text = event.payload["raw_text"]
             .as_str()
             .unwrap_or_default()
             .to_string();
         let record_type = journal_record_type(db).await;
         let complete = is_complete(&raw_text, &record_type.required_keys());
-        let ts = event.timestamp.to_rfc3339();
-
-        db.query(
-            "UPSERT type::record('journal_entries', $date) SET
-                raw_text = $raw_text,
-                complete = $complete,
-                updated_at = type::datetime($ts),
-                journal_id = journal_id ?? $date,
-                date = date ?? $date,
-                tags = tags ?? [],
-                summary = summary ?? NONE,
-                closed = closed ?? false,
-                created_at = created_at ?? type::datetime($ts)",
+        self.write_journal(
+            event,
+            db,
+            legacy_properties,
+            "raw_text",
+            "raw_text = $raw_text, complete = $complete",
+            |q| q.bind(("raw_text", raw_text)).bind(("complete", complete)),
         )
-        .bind(("date", date))
-        .bind(("raw_text", raw_text))
-        .bind(("complete", complete))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
-        Ok(())
+        .await
     }
 
     async fn on_journal_closed(
@@ -222,32 +223,59 @@ impl NotesProjection {
         db: &Database,
         closed: bool,
     ) -> Result<(), EventError> {
-        let date = event.aggregate_id.clone();
-        let ts = event.timestamp.to_rfc3339();
+        self.write_journal(event, db, None, "closed", "closed = $closed", |q| {
+            q.bind(("closed", closed))
+        })
+        .await
+    }
 
-        db.query(
-            "UPSERT type::record('journal_entries', $date) SET
-                closed = $closed,
-                updated_at = type::datetime($ts),
-                journal_id = journal_id ?? $date,
-                date = date ?? $date,
+    /// Every generic-note write, shaped as [`Self::write_journal`]: `sets` are `(field, SET
+    /// clause)` pairs, each guarded by its own field's stamp.
+    async fn write_note(
+        &self,
+        event: &Event,
+        db: &Database,
+        legacy_properties: Option<serde_json::Value>,
+        sets: &[(&str, &str)],
+        bind: impl FnOnce(lww::Query<'_>) -> lww::Query<'_>,
+    ) -> Result<(), EventError> {
+        let note_id = event.aggregate_id.clone();
+        let mut statements = vec![format!(
+            "UPSERT type::record('generic_notes', $note_id) SET
+                title = title ?? '',
                 raw_text = raw_text ?? '',
-                complete = complete ?? false,
                 tags = tags ?? [],
                 summary = summary ?? NONE,
-                created_at = created_at ?? type::datetime($ts)",
-        )
-        .bind(("date", date))
-        .bind(("closed", closed))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
+                legacy_properties = $legacy_properties ?? legacy_properties ?? NONE,
+                {},
+                {};",
+            lww::KEEP_EARLIEST_CREATED_AT,
+            lww::TOUCH_UPDATED_AT
+        )];
+        for (i, (_, set)) in sets.iter().enumerate() {
+            statements.push(lww::guarded(
+                "generic_notes",
+                &format!("stamp_{i}"),
+                "key",
+                &format!("UPDATE type::record('generic_notes', $note_id) SET {set}"),
+            ));
+        }
+        let mut q = db
+            .query(lww::transaction(&statements))
+            .bind(("key", lww::edit_key(event)))
+            .bind(("legacy_properties", legacy_properties))
+            .bind(("ts", event.timestamp.to_rfc3339()));
+        for (i, (field, _)) in sets.iter().enumerate() {
+            q = q.bind((
+                format!("stamp_{i}"),
+                lww::stamp_id("generic_notes", &note_id, field),
+            ));
+        }
+        bind(q.bind(("note_id", note_id))).await?.check()?;
         Ok(())
     }
 
     async fn on_generic_created(&self, event: &Event, db: &Database) -> Result<(), EventError> {
-        let note_id = event.aggregate_id.clone();
         let title = event.payload["title"]
             .as_str()
             .unwrap_or_default()
@@ -257,126 +285,75 @@ impl NotesProjection {
             .unwrap_or_default()
             .to_string();
         let legacy_properties = event.payload.get("legacy_properties").cloned();
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT so a rebuild (replays creates) is idempotent instead of erroring
-        // on a duplicate record id. Note ids are per-creation ULIDs, so two
-        // devices never collide here; the create always precedes its edits in the
-        // (timestamp-ordered) pull, so setting raw_text is safe.
-        db.query(
-            "UPSERT type::record('generic_notes', $note_id) SET
-                title = $title,
-                raw_text = $raw_text,
-                tags = tags ?? [],
-                summary = summary ?? NONE,
-                legacy_properties = $legacy_properties ?? legacy_properties ?? NONE,
-                created_at = created_at ?? type::datetime($ts),
-                updated_at = type::datetime($ts)",
+        self.write_note(
+            event,
+            db,
+            legacy_properties,
+            &[
+                ("title", "title = $title"),
+                ("raw_text", "raw_text = $raw_text"),
+            ],
+            |q| q.bind(("title", title)).bind(("raw_text", raw_text)),
         )
-        .bind(("note_id", note_id))
-        .bind(("title", title))
-        .bind(("raw_text", raw_text))
-        .bind(("legacy_properties", legacy_properties))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
-        Ok(())
+        .await
     }
 
     async fn on_generic_updated(&self, event: &Event, db: &Database) -> Result<(), EventError> {
-        // UPSERT (not a bare UPDATE) so a body edit MATERIALIZES the row even if
-        // this device never saw the create (lost to the old fail-fast batch abort)
-        // — the note-body half of "content edits don't materialize on sync".
-        // `title ?? ''` supplies the SCHEMAFULL-required title when materializing.
-        let note_id = event.aggregate_id.clone();
         let raw_text = event.payload["raw_text"]
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let ts = event.timestamp.to_rfc3339();
-
-        db.query(
-            "UPSERT type::record('generic_notes', $note_id) SET
-                raw_text = $raw_text,
-                updated_at = type::datetime($ts),
-                title = title ?? '',
-                tags = tags ?? [],
-                summary = summary ?? NONE,
-                created_at = created_at ?? type::datetime($ts)",
+        self.write_note(
+            event,
+            db,
+            None,
+            &[("raw_text", "raw_text = $raw_text")],
+            |q| q.bind(("raw_text", raw_text)),
         )
-        .bind(("note_id", note_id))
-        .bind(("raw_text", raw_text))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
-        Ok(())
+        .await
     }
 
     async fn on_generic_renamed(&self, event: &Event, db: &Database) -> Result<(), EventError> {
-        let note_id = event.aggregate_id.clone();
         let title = event.payload["title"]
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let ts = event.timestamp.to_rfc3339();
-
-        db.query(
-            "UPSERT type::record('generic_notes', $note_id) SET
-                title = $title,
-                updated_at = type::datetime($ts),
-                raw_text = raw_text ?? '',
-                tags = tags ?? [],
-                summary = summary ?? NONE,
-                created_at = created_at ?? type::datetime($ts)",
-        )
-        .bind(("note_id", note_id))
-        .bind(("title", title))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
-        Ok(())
+        self.write_note(event, db, None, &[("title", "title = $title")], |q| {
+            q.bind(("title", title))
+        })
+        .await
     }
 
     /// Add text to the end of a note's body without restating the rest of it.
     ///
-    /// The one non-idempotent fold, since replayed concatenation duplicates text and `catch_up`
-    /// replays into live tables. So the row records applied event ids. Never compare timestamps
-    /// instead: device clocks disagree, and a real append could be dropped silently.
+    /// An edit of the body like any other, so one older than the body's last whole edit is
+    /// dropped (ruling 140: no merge). Replay re-applies with an equal key, so the row also
+    /// records applied event ids: concatenation is the one fold that is not idempotent.
     async fn on_generic_appended(&self, event: &Event, db: &Database) -> Result<(), EventError> {
-        let note_id = event.aggregate_id.clone();
         let added = event.payload["added_text"]
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let ts = event.timestamp.to_rfc3339();
-
-        // SET applies in order, so `applied_appends` must come after both clauses reading it, or
-        // every append no-ops. `updated_at` is guarded too, so a skipped replay changes nothing.
+        // SET applies in order, so `applied_appends` must come after the clause reading it.
         // The separator is bound, never inlined, to avoid escaping questions.
-        db.query(
-            "UPSERT type::record('generic_notes', $note_id) SET
-                raw_text = IF $eid IN (applied_appends ?? []) { raw_text ?? '' }
-                           ELSE IF (raw_text ?? '') = '' { $added }
-                           ELSE { (raw_text ?? '') + $sep + $added },
-                updated_at = IF $eid IN (applied_appends ?? []) { updated_at ?? type::datetime($ts) }
-                             ELSE { type::datetime($ts) },
-                applied_appends = array::union(applied_appends ?? [], [$eid]),
-                title = title ?? '',
-                tags = tags ?? [],
-                summary = summary ?? NONE,
-                created_at = created_at ?? type::datetime($ts)",
+        self.write_note(
+            event,
+            db,
+            None,
+            &[(
+                "raw_text",
+                "raw_text = IF $eid IN (applied_appends ?? []) { raw_text }
+                            ELSE IF raw_text = '' { $added }
+                            ELSE { raw_text + $sep + $added },
+                 applied_appends = array::union(applied_appends ?? [], [$eid])",
+            )],
+            |q| {
+                q.bind(("eid", event.id.clone()))
+                    .bind(("added", added))
+                    .bind(("sep", "\n\n"))
+            },
         )
-        .bind(("note_id", note_id))
-        .bind(("eid", event.id.clone()))
-        .bind(("added", added))
-        .bind(("sep", "\n\n"))
-        .bind(("ts", ts))
-        .await?.check()?;
-
-        Ok(())
+        .await
     }
 
     async fn on_llm_processed(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -396,28 +373,43 @@ impl NotesProjection {
         let summary = derived["summary"].as_str().map(String::from);
         let ts = event.timestamp.to_rfc3339();
 
-        // aggregate_id is EITHER a journal date (record id of journal_entries) OR
-        // a generic-note ULID (record id of generic_notes). Address both by record
-        // id — exactly one exists, the other UPDATE no-ops. Both are non-creating
-        // UPDATEs (not UPSERTs) so an llm event for a note can't spawn a phantom
-        // journal row keyed by the note's ULID (and vice versa).
-        db.query(
-            "UPDATE type::record('journal_entries', $aggregate_id) SET
-                tags = $tags,
-                summary = $summary,
-                updated_at = type::datetime($ts);
-
-             UPDATE type::record('generic_notes', $aggregate_id) SET
-                tags = $tags,
-                summary = $summary,
-                updated_at = type::datetime($ts);",
-        )
-        .bind(("aggregate_id", aggregate_id))
-        .bind(("tags", tags))
-        .bind(("summary", summary))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
+        // aggregate_id is either a journal date or a generic-note ULID; exactly one row exists.
+        // Non-creating, so an llm event for a note never spawns a phantom journal row.
+        let mut statements = Vec::new();
+        for (table, stamp) in [
+            ("journal_entries", "journal_stamp"),
+            ("generic_notes", "note_stamp"),
+        ] {
+            let write = lww::guarded(
+                table,
+                stamp,
+                "key",
+                &format!(
+                    "UPDATE type::record('{table}', $aggregate_id) SET
+                        tags = $tags, summary = $summary, {}",
+                    lww::TOUCH_UPDATED_AT
+                ),
+            );
+            statements.push(format!(
+                "IF record::exists(type::record('{table}', $aggregate_id)) {{ {write} }};"
+            ));
+        }
+        db.query(lww::transaction(&statements))
+            .bind((
+                "journal_stamp",
+                lww::stamp_id("journal_entries", &aggregate_id, "derived"),
+            ))
+            .bind((
+                "note_stamp",
+                lww::stamp_id("generic_notes", &aggregate_id, "derived"),
+            ))
+            .bind(("key", lww::edit_key(event)))
+            .bind(("aggregate_id", aggregate_id))
+            .bind(("tags", tags))
+            .bind(("summary", summary))
+            .bind(("ts", ts))
+            .await?
+            .check()?;
 
         Ok(())
     }

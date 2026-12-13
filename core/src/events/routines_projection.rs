@@ -4,6 +4,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
+use super::lww;
 use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 
@@ -24,8 +25,9 @@ impl Projection for RoutinesProjection {
     }
 
     /// 3 adds `routine_completions.inferred` and `source_line` (ruling 127).
+    // 4: fields, ticks and skips fold by edit time (ruling 140).
     fn version(&self) -> u32 {
-        3
+        4
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -57,6 +59,7 @@ impl Projection for RoutinesProjection {
         )
         .await?
         .check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
 
         Ok(())
     }
@@ -78,7 +81,11 @@ impl Projection for RoutinesProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(
+            db,
+            &["routine_groups", "routine_items", "routine_completions"],
+        )
+        .await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -110,37 +117,22 @@ impl RoutinesProjection {
             .to_string();
         let order = event.payload["order"].as_u64().unwrap_or(0) as i64;
         let group_id = event.aggregate_id.clone();
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT, not CREATE: a rebuild replays creates, and a create pulled
-        // from another device must converge on the row rather than fail on a
-        // duplicate key — the local path is fail-fast, so a duplicate surfaces
-        // to the user as a raw DB error. `removed ?? false` preserves a removal
-        // that arrived ahead of its create; group ids are per-creation ULIDs, so
-        // the create genuinely precedes its own edits in a timestamp-ordered
-        // pull and setting name/frequency here is safe.
-        db.query(
-            "UPSERT type::record('routine_groups', $group_id) SET
-                name = $name,
-                frequency = $frequency,
-                order_num = $order_num,
-                removed = removed ?? false,
-                created_at = created_at ?? type::datetime($ts),
-                updated_at = type::datetime($ts)",
-        )
-        .bind(("group_id", group_id))
-        .bind(("name", name))
-        .bind(("frequency", frequency))
-        .bind(("order_num", order))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
-        Ok(())
+        // A create's fields are edits dated at its creation; a removal that folded first
+        // stays, since nothing sets `removed` back (ruling 142).
+        let fields: &[(&str, &str)] = &[
+            ("name", "name = $name"),
+            ("frequency", "frequency = $frequency"),
+            ("order_num", "order_num = $order_num"),
+        ];
+        write_one(event, db, Table::Group, group_id, fields, None, |q| {
+            q.bind(("name", name))
+                .bind(("frequency", frequency))
+                .bind(("order_num", order))
+        })
+        .await
     }
 
     async fn on_group_reordered(&self, event: &Event, db: &Database) -> Result<(), EventError> {
-        let ts = event.timestamp.to_rfc3339();
         let empty = Vec::new();
         let orderings = event.payload["orderings"].as_array().unwrap_or(&empty);
 
@@ -160,59 +152,56 @@ impl RoutinesProjection {
             return Ok(());
         }
 
-        // Wrap N updates in a single transaction so a mid-batch write failure
-        // can never leave the projection partially applied.
-        let mut parts = vec!["BEGIN TRANSACTION;".to_string()];
+        // One transaction, so a failure never leaves the order half applied. Each group's
+        // order is its own field, guarded by its own stamp.
+        let defaults = Table::Group.defaults();
+        let mut statements = Vec::new();
         for i in 0..deduped.len() {
-            parts.push(format!(
-                "UPSERT type::record('routine_groups', $group_id_{i}) SET
-                    order_num = $order_num_{i},
-                    updated_at = type::datetime($ts),
-                    name = name ?? '',
-                    frequency = frequency ?? '',
-                    removed = removed ?? false,
-                    created_at = created_at ?? type::datetime($ts);"
+            let set = format!("order_num = $order_num_{i}");
+            statements.extend(lww::record_write(
+                "routine_groups",
+                &format!("group_id_{i}"),
+                Some(&defaults),
+                &[("order_num", &set)],
+                &format!("s{i}"),
             ));
         }
-        parts.push("COMMIT TRANSACTION;".to_string());
-        let query_str = parts.join("\n");
-
-        let mut q = db.query(query_str.as_str()).bind(("ts", ts));
+        let mut q = db
+            .query(lww::transaction(&statements))
+            .bind(("key", lww::edit_key(event)))
+            .bind(("ts", event.timestamp.to_rfc3339()));
         for (i, (group_id, order)) in deduped.iter().enumerate() {
-            q = q
-                .bind((format!("group_id_{i}"), group_id.clone()))
-                .bind((format!("order_num_{i}"), *order));
+            q = lww::bind_stamps(
+                q,
+                "routine_groups",
+                group_id,
+                &[("order_num", "")],
+                &format!("s{i}"),
+            )
+            .bind((format!("group_id_{i}"), group_id.clone()))
+            .bind((format!("order_num_{i}"), *order));
         }
         q.await?.check()?;
 
         Ok(())
     }
 
+    /// Created if missing, so a create arriving later lands already removed (ruling 142).
     async fn on_group_removed(&self, event: &Event, db: &Database) -> Result<(), EventError> {
         let group_id = event.payload["group_id"]
             .as_str()
             .unwrap_or(&event.aggregate_id)
             .to_string();
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT so a removal that outruns its create still lands. A bare
-        // UPDATE silently matched nothing and the group stayed visible on that
-        // device permanently, because nothing ever retries a no-op'd mutation.
-        db.query(
-            "UPSERT type::record('routine_groups', $group_id) SET
-                removed = true,
-                updated_at = type::datetime($ts),
-                name = name ?? '',
-                frequency = frequency ?? '',
-                order_num = order_num ?? 0,
-                created_at = created_at ?? type::datetime($ts)",
+        write_one(
+            event,
+            db,
+            Table::Group,
+            group_id,
+            &[],
+            Some("removed = true"),
+            |q| q,
         )
-        .bind(("group_id", group_id))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-
-        Ok(())
+        .await
     }
 
     async fn on_item_added(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -229,25 +218,22 @@ impl RoutinesProjection {
             .unwrap_or(0) as i64;
         let order = event.payload["order"].as_u64().unwrap_or(0) as i64;
         let item_id = event.aggregate_id.clone();
-
-        // UPSERT for the same reason as `on_group_created`.
-        db.query(
-            "UPSERT type::record('routine_items', $item_id) SET
-                group_id = $group_id,
-                name = $name,
-                estimated_duration_min = $duration,
-                order_num = $order_num,
-                removed = removed ?? false",
-        )
-        .bind(("item_id", item_id))
-        .bind(("group_id", group_id))
-        .bind(("name", name))
-        .bind(("duration", duration))
-        .bind(("order_num", order))
-        .await?
-        .check()?;
-
-        Ok(())
+        let fields: &[(&str, &str)] = &[
+            ("group_id", "group_id = $group_id"),
+            ("name", "name = $name"),
+            (
+                "estimated_duration_min",
+                "estimated_duration_min = $duration",
+            ),
+            ("order_num", "order_num = $order_num"),
+        ];
+        write_one(event, db, Table::Item, item_id, fields, None, |q| {
+            q.bind(("group_id", group_id))
+                .bind(("name", name))
+                .bind(("duration", duration))
+                .bind(("order_num", order))
+        })
+        .await
     }
 
     async fn on_item_modified(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -270,86 +256,50 @@ impl RoutinesProjection {
             .and_then(|v| v.as_u64())
             .map(|n| n as i64);
 
-        // Collapse the conditional UPDATEs into one statement so the projection
-        // state can never be partially applied (single statements are atomic;
-        // multi-statement coupled updates would need BEGIN/COMMIT — see
-        // on_group_reordered for the multi-statement pattern).
-        let mut sets: Vec<&str> = Vec::new();
+        let mut fields: Vec<(&str, &str)> = Vec::new();
         if name.is_some() {
-            sets.push("name = $name");
+            fields.push(("name", "name = $name"));
         }
         if duration.is_some() {
-            sets.push("estimated_duration_min = $duration");
+            fields.push((
+                "estimated_duration_min",
+                "estimated_duration_min = $duration",
+            ));
         }
         if order.is_some() {
-            sets.push("order_num = $order_num");
+            fields.push(("order_num", "order_num = $order_num"));
         }
-        if sets.is_empty() {
+        if fields.is_empty() {
             return Ok(());
         }
 
-        // Backfills for the SCHEMAFULL columns this change bag does NOT touch.
-        // They must be *disjoint* from `sets`: assignments in one SET clause are
-        // applied in order, so a trailing `name = name ?? ''` would silently
-        // overwrite the rename it was meant to sit beside.
-        if name.is_none() {
-            sets.push("name = name ?? ''");
-        }
-        if duration.is_none() {
-            sets.push("estimated_duration_min = estimated_duration_min ?? 0");
-        }
-        if order.is_none() {
-            sets.push("order_num = order_num ?? 0");
-        }
-        sets.push("group_id = group_id ?? ''");
-        sets.push("removed = removed ?? false");
-
-        // UPSERT-materialize: this is the handler that produced the reported
-        // symptom — device A adds an item then renames it, device B skips or
-        // loses the create, and the rename UPDATE matches nothing. When the
-        // create finally lands, B shows the pre-rename name forever.
-        // `RoutineItemModifiedPayload` carries no `group_id`, so the SCHEMAFULL
-        // backfill has to be `group_id ?? ''`; the create supplies the real one.
-        let query_str = format!(
-            "UPSERT type::record('routine_items', $item_id) SET {}",
-            sets.join(", ")
-        );
-
-        let mut q = db.query(query_str.as_str()).bind(("item_id", item_id));
-        if let Some(n) = name {
-            q = q.bind(("name", n));
-        }
-        if let Some(d) = duration {
-            q = q.bind(("duration", d));
-        }
-        if let Some(o) = order {
-            q = q.bind(("order_num", o));
-        }
-        q.await?.check()?;
-
-        Ok(())
+        // Created if missing: a rename folding before its create would otherwise match nothing,
+        // and the create would show the old name. The payload carries no `group_id`; the
+        // create supplies it.
+        write_one(event, db, Table::Item, item_id, &fields, None, |q| {
+            q.bind(("name", name))
+                .bind(("duration", duration))
+                .bind(("order_num", order))
+        })
+        .await
     }
 
+    /// Created if missing, so a create arriving later lands already removed (ruling 142).
     async fn on_item_removed(&self, event: &Event, db: &Database) -> Result<(), EventError> {
         let item_id = event.payload["item_id"]
             .as_str()
             .unwrap_or(&event.aggregate_id)
             .to_string();
-
-        // UPSERT so a removal that outruns its create isn't silently dropped.
-        db.query(
-            "UPSERT type::record('routine_items', $item_id) SET
-                removed = true,
-                group_id = group_id ?? '',
-                name = name ?? '',
-                estimated_duration_min = estimated_duration_min ?? 0,
-                order_num = order_num ?? 0",
+        write_one(
+            event,
+            db,
+            Table::Item,
+            item_id,
+            &[],
+            Some("removed = true"),
+            |q| q,
         )
-        .bind(("item_id", item_id))
-        .await?
-        .check()?;
-
-        Ok(())
+        .await
     }
 
     async fn on_item_completed(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -373,12 +323,12 @@ impl RoutinesProjection {
         let source_line = event.payload["source_line"].as_str().map(String::from);
         let completion_id = completion_key(&item_id, &date, false);
 
-        // `completion_key` is `{item_id}-{date}-done` — deterministic, and
-        // therefore identical on every device. Two devices ticking the same item
-        // on the same day used to collide on CREATE, and the local path is
-        // fail-fast, so the second one surfaced a raw DB error to the user.
-        // UPSERT makes the tick converge instead.
-        db.query(
+        // `completion_key` is deterministic, so two devices ticking the same item on the same
+        // day converge on one row. A tick and its undo share one stamp: the later one stands.
+        db.query(lww::transaction(&[lww::guarded(
+            "routine_completions",
+            "stamp",
+            "key",
             "UPSERT type::record('routine_completions', $completion_id) SET
                 item_id = $item_id,
                 group_id = $group_id,
@@ -388,7 +338,12 @@ impl RoutinesProjection {
                 reason = NONE,
                 inferred = $inferred,
                 source_line = $source_line",
-        )
+        )]))
+        .bind((
+            "stamp",
+            lww::stamp_id("routine_completions", &completion_id, "state"),
+        ))
+        .bind(("key", lww::edit_key(event)))
         .bind(("completion_id", completion_id))
         .bind(("item_id", item_id))
         .bind(("group_id", group_id))
@@ -419,8 +374,11 @@ impl RoutinesProjection {
         let completion_id = completion_key(&item_id, &date, true);
         let ts = event.timestamp.to_rfc3339();
 
-        // Same deterministic-key collision as `on_item_completed`.
-        db.query(
+        // Same deterministic key and shared stamp as `on_item_completed`.
+        db.query(lww::transaction(&[lww::guarded(
+            "routine_completions",
+            "stamp",
+            "key",
             "UPSERT type::record('routine_completions', $completion_id) SET
                 item_id = $item_id,
                 group_id = $group_id,
@@ -428,7 +386,12 @@ impl RoutinesProjection {
                 completed_at = type::datetime($ts),
                 skipped = true,
                 reason = $reason",
-        )
+        )]))
+        .bind((
+            "stamp",
+            lww::stamp_id("routine_completions", &completion_id, "state"),
+        ))
+        .bind(("key", lww::edit_key(event)))
         .bind(("completion_id", completion_id))
         .bind(("item_id", item_id))
         .bind(("group_id", group_id))
@@ -457,13 +420,79 @@ impl RoutinesProjection {
             .to_string();
         let completion_id = completion_key(&item_id, &date, skipped);
 
-        db.query("DELETE type::record('routine_completions', $completion_id)")
-            .bind(("completion_id", completion_id))
-            .await?
-            .check()?;
+        db.query(lww::transaction(&[lww::guarded(
+            "routine_completions",
+            "stamp",
+            "key",
+            "DELETE type::record('routine_completions', $completion_id)",
+        )]))
+        .bind((
+            "stamp",
+            lww::stamp_id("routine_completions", &completion_id, "state"),
+        ))
+        .bind(("key", lww::edit_key(event)))
+        .bind(("completion_id", completion_id))
+        .await?
+        .check()?;
 
         Ok(())
     }
+}
+
+#[derive(Clone, Copy)]
+enum Table {
+    Group,
+    Item,
+}
+
+impl Table {
+    fn name(self) -> &'static str {
+        match self {
+            Table::Group => "routine_groups",
+            Table::Item => "routine_items",
+        }
+    }
+
+    /// Every required column, keeping whatever the row already holds.
+    fn defaults(self) -> String {
+        match self {
+            Table::Group => format!(
+                "name = name ?? '', frequency = frequency ?? '', order_num = order_num ?? 0,
+                 removed = removed ?? false, {}, {}",
+                lww::KEEP_EARLIEST_CREATED_AT,
+                lww::TOUCH_UPDATED_AT
+            ),
+            Table::Item => "group_id = group_id ?? '', name = name ?? '',
+                 estimated_duration_min = estimated_duration_min ?? 0, order_num = order_num ?? 0,
+                 removed = removed ?? false"
+                .to_string(),
+        }
+    }
+}
+
+/// One group or item: created if missing, then each field if this is its latest edit, then
+/// `sticky` (a removal) unguarded, since nothing ever undoes it. Bound as `$rec`.
+async fn write_one(
+    event: &Event,
+    db: &Database,
+    table: Table,
+    id: String,
+    fields: &[(&str, &str)],
+    sticky: Option<&str>,
+    bind: impl FnOnce(lww::Query<'_>) -> lww::Query<'_>,
+) -> Result<(), EventError> {
+    let name = table.name();
+    let mut statements = lww::record_write(name, "rec", Some(&table.defaults()), fields, "s");
+    if let Some(set) = sticky {
+        statements.push(format!("UPDATE type::record('{name}', $rec) SET {set};"));
+    }
+    let q = db
+        .query(lww::transaction(&statements))
+        .bind(("key", lww::edit_key(event)))
+        .bind(("ts", event.timestamp.to_rfc3339()));
+    let q = lww::bind_stamps(q, name, &id, fields, "s").bind(("rec", id));
+    bind(q).await?.check()?;
+    Ok(())
 }
 
 /// Deterministic record id for a completion — lets undo delete the exact row

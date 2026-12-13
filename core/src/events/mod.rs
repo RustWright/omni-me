@@ -4,6 +4,8 @@ mod beliefs_projection;
 mod budget_projection;
 mod config_projection;
 mod documents_projection;
+#[allow(dead_code)] // interim: the projections still being converted use the rest
+pub(crate) mod lww;
 mod notes_projection;
 mod people_projection;
 mod planning_projection;

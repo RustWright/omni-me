@@ -6,6 +6,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
+use super::lww;
 use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 
@@ -21,8 +22,10 @@ impl Projection for BudgetProjection {
         Self::NAME
     }
 
+    // 2: every field folds by edit time (ruling 140); a delete or merge lands on a row it
+    // creates, so a create arriving after it cannot bring the entry back (ruling 142).
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -70,6 +73,7 @@ impl Projection for BudgetProjection {
         // failure would become a refusal to start, which wants a watched rollout.
         .await?
         .check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
         Ok(())
     }
 
@@ -94,7 +98,11 @@ impl Projection for BudgetProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(
+            db,
+            &["transactions", "accounts", "budgets", "recurring_patterns"],
+        )
+        .await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -158,40 +166,30 @@ impl BudgetProjection {
             .iter()
             .filter_map(|v| v.as_str().map(String::from))
             .collect();
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT, so a create arriving after a mutation fills the partial row. Create-owned fields
-        // (date, description, postings, attachment, statement source, header tags) win; mutation-
-        // owned ones keep `?? default`. Hence `tags_top = $tags_top ?? tags_top`, not the reverse.
-        db.query(
-            "UPSERT type::record('transactions', $txn_id) SET
-                date = $date,
-                description = $description,
-                postings = $postings,
-                attachment = $attachment,
-                statement_source = $statement_source,
-                created_at = created_at ?? type::datetime($ts),
-                updated_at = type::datetime($ts),
-                category = category ?? NONE,
-                tags_top = $tags_top ?? tags_top,
-                removed = removed ?? false,
-                superseded_by = superseded_by ?? NONE,
-                merged_ids = merged_ids ?? [],
-                balancing_posting = balancing_posting ?? NONE,
-                cleared = cleared ?? false,
-                cleared_date = cleared_date ?? NONE",
+        // A create's fields are ordinary edits dated at its creation, so an edit that folded
+        // first keeps its newer value.
+        write_txn(
+            event,
+            db,
+            txn_id,
+            &[
+                ("date", "date = $date"),
+                ("description", "description = $description"),
+                ("postings", "postings = $postings"),
+                ("attachment", "attachment = $attachment"),
+                ("statement_source", "statement_source = $statement_source"),
+                ("tags_top", "tags_top = $tags_top"),
+            ],
+            |q| {
+                q.bind(("date", date))
+                    .bind(("description", description))
+                    .bind(("postings", postings))
+                    .bind(("attachment", attachment))
+                    .bind(("tags_top", tags_top))
+                    .bind(("statement_source", statement_source))
+            },
         )
-        .bind(("txn_id", txn_id))
-        .bind(("date", date))
-        .bind(("description", description))
-        .bind(("postings", postings))
-        .bind(("attachment", attachment))
-        .bind(("tags_top", tags_top))
-        .bind(("statement_source", statement_source))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-        Ok(())
+        .await
     }
 
     async fn on_transaction_categorized(
@@ -207,34 +205,14 @@ impl BudgetProjection {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT-materialize: if this device never saw the `TransactionRecorded`
-        // (lost to an old batch-abort / not-yet-synced), a bare UPDATE would
-        // silently no-op and the edit would vanish — the same gap the notes/journal
-        // projections were hardened against. The `?? default` backfills satisfy the
-        // SCHEMAFULL required fields on a fresh materialization and are no-ops on an
-        // existing row. A later `TransactionRecorded` UPSERT fills the create-owned
-        // fields (see `on_transaction_recorded`).
-        db.query(
-            "UPSERT type::record('transactions', $txn_id) SET
-                category = $category,
-                updated_at = type::datetime($ts),
-                date = date ?? '',
-                description = description ?? '',
-                postings = postings ?? [],
-                tags_top = tags_top ?? [],
-                removed = removed ?? false,
-                merged_ids = merged_ids ?? [],
-                cleared = cleared ?? false,
-                created_at = created_at ?? type::datetime($ts)",
+        write_txn(
+            event,
+            db,
+            txn_id,
+            &[("category", "category = $category")],
+            |q| q.bind(("category", category)),
         )
-        .bind(("txn_id", txn_id))
-        .bind(("category", category))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-        Ok(())
+        .await
     }
 
     async fn on_transaction_tagged(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -252,28 +230,14 @@ impl BudgetProjection {
             .iter()
             .filter_map(|v| v.as_str().map(String::from))
             .collect();
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT-materialize (see `on_transaction_categorized`) so a tag edit
-        // survives even when this device never materialized the create.
-        db.query(
-            "UPSERT type::record('transactions', $txn_id) SET
-                tags_top = $tags,
-                updated_at = type::datetime($ts),
-                date = date ?? '',
-                description = description ?? '',
-                postings = postings ?? [],
-                removed = removed ?? false,
-                merged_ids = merged_ids ?? [],
-                cleared = cleared ?? false,
-                created_at = created_at ?? type::datetime($ts)",
+        write_txn(
+            event,
+            db,
+            txn_id,
+            &[("tags_top", "tags_top = $tags")],
+            |q| q.bind(("tags", tag_strings)),
         )
-        .bind(("txn_id", txn_id))
-        .bind(("tags", tag_strings))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-        Ok(())
+        .await
     }
 
     async fn on_transaction_updated(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -298,81 +262,47 @@ impl BudgetProjection {
 
         // No recognized change keys → genuine no-op (nothing to write and nothing
         // to materialize from). Unknown change keys are ignored — schema-flexible.
-        if description.is_none() && date.is_none() && postings.is_none() {
+        let mut fields: Vec<(&str, &str)> = Vec::new();
+        if description.is_some() {
+            fields.push(("description", "description = $description"));
+        }
+        if date.is_some() {
+            fields.push(("date", "date = $date"));
+        }
+        if postings.is_some() {
+            fields.push(("postings", "postings = $postings"));
+        }
+        // No recognized change keys: nothing to write and nothing to create the row from.
+        if fields.is_empty() {
             return Ok(());
         }
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT-materialize (see `on_transaction_categorized`): each recognized
-        // change field takes its explicit value; every other SCHEMAFULL-required
-        // field is backfilled with a `?? default` (explicit value on an existing
-        // row, safe default on a fresh materialization). Collapsed into one atomic
-        // statement.
-        let mut sets: Vec<&str> = vec!["updated_at = type::datetime($ts)"];
-        sets.push(if description.is_some() {
-            "description = $description"
-        } else {
-            "description = description ?? ''"
-        });
-        sets.push(if date.is_some() {
-            "date = $date"
-        } else {
-            "date = date ?? ''"
-        });
-        sets.push(if postings.is_some() {
-            "postings = $postings"
-        } else {
-            "postings = postings ?? []"
-        });
-        sets.push("tags_top = tags_top ?? []");
-        sets.push("removed = removed ?? false");
-        sets.push("merged_ids = merged_ids ?? []");
-        sets.push("cleared = cleared ?? false");
-        sets.push("created_at = created_at ?? type::datetime($ts)");
-
-        let query_str = format!(
-            "UPSERT type::record('transactions', $txn_id) SET {}",
-            sets.join(", ")
-        );
-        let mut q = db
-            .query(query_str.as_str())
-            .bind(("txn_id", txn_id))
-            .bind(("ts", ts));
-        if let Some(d) = description {
-            q = q.bind(("description", d));
-        }
-        if let Some(d) = date {
-            q = q.bind(("date", d));
-        }
-        if let Some(p) = postings {
-            q = q.bind(("postings", p));
-        }
-        q.await?.check()?;
-        Ok(())
+        write_txn(event, db, txn_id, &fields, |q| {
+            q.bind(("description", description))
+                .bind(("date", date))
+                .bind(("postings", postings))
+        })
+        .await
     }
 
+    /// Creates the row if it is missing, so a create arriving later lands on `removed = true`
+    /// and stays hidden: nothing ever sets it back (ruling 142).
     async fn on_transaction_deleted(&self, event: &Event, db: &Database) -> Result<(), EventError> {
         let txn_id = event.payload["txn_id"]
             .as_str()
             .unwrap_or(&event.aggregate_id)
             .to_string();
-        let ts = event.timestamp.to_rfc3339();
-
-        // Deliberately a bare UPDATE (not the UPSERT-materialize the content
-        // mutations use): a delete for a txn this device never materialized has
-        // nothing to hide, so a no-op is correct — materializing a `removed=true`
-        // tombstone would just be invisible clutter. In practice any content
-        // mutation (categorize/tag/…) that preceded the delete will already have
-        // materialized the row, so the delete then applies normally.
-        db.query(
-            "UPDATE type::record('transactions', $txn_id) SET
-                removed = true,
-                updated_at = type::datetime($ts)",
-        )
-        .bind(("txn_id", txn_id))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
+        let sql = lww::transaction(&[
+            format!(
+                "UPSERT type::record('transactions', $txn_id) SET {};",
+                txn_defaults()
+            ),
+            "UPDATE type::record('transactions', $txn_id) SET removed = true;".to_string(),
+        ]);
+        db.query(sql)
+            .bind(("txn_id", txn_id))
+            .bind(("ts", event.timestamp.to_rfc3339()))
+            .await?
+            .check()?;
         Ok(())
     }
 
@@ -389,31 +319,20 @@ impl BudgetProjection {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let ts = event.timestamp.to_rfc3339();
-
-        // UPSERT-materialize (see `on_transaction_categorized`) so a clear/reconcile
-        // survives even when this device never materialized the create.
-        db.query(
-            "UPSERT type::record('transactions', $txn_id) SET
-                cleared = true,
-                statement_source = $statement_source,
-                cleared_date = $cleared_date,
-                updated_at = type::datetime($ts),
-                date = date ?? '',
-                description = description ?? '',
-                postings = postings ?? [],
-                tags_top = tags_top ?? [],
-                removed = removed ?? false,
-                merged_ids = merged_ids ?? [],
-                created_at = created_at ?? type::datetime($ts)",
+        write_txn(
+            event,
+            db,
+            txn_id,
+            &[
+                ("cleared", "cleared = true, cleared_date = $cleared_date"),
+                ("statement_source", "statement_source = $statement_source"),
+            ],
+            |q| {
+                q.bind(("statement_source", statement_source))
+                    .bind(("cleared_date", cleared_date))
+            },
         )
-        .bind(("txn_id", txn_id))
-        .bind(("statement_source", statement_source))
-        .bind(("cleared_date", cleared_date))
-        .bind(("ts", ts))
-        .await?
-        .check()?;
-        Ok(())
+        .await
     }
 
     async fn on_transactions_merged(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -435,45 +354,57 @@ impl BudgetProjection {
             .to_string();
         let combined_attachment = event.payload.get("combined_attachment").cloned();
         let balancing_posting = event.payload.get("balancing_posting").cloned();
-        let ts = event.timestamp.to_rfc3339();
 
-        // Bare UPDATEs: materializing a merge whose originals this device never saw would invent
-        // postingless rows, so a missing row no-ops until they sync. The two coupled writes share
-        // a transaction, so a failure cannot leave a half-merge.
-        let mut parts = vec!["BEGIN TRANSACTION;".to_string()];
+        // Every row is created if missing: an original arriving after the merge then lands on
+        // `superseded_by` and stays hidden (every reader filters it), rather than showing twice.
+        // One transaction, so a failure cannot leave a half-merge.
+        let defaults = txn_defaults();
+        let original: &[(&str, &str)] = &[("superseded_by", "superseded_by = $primary_id")];
+        let primary: &[(&str, &str)] = &[
+            ("postings", "postings = $combined_postings"),
+            ("description", "description = $combined_description"),
+            ("attachment", "attachment = $combined_attachment"),
+            ("merged_ids", "merged_ids = $merged_ids"),
+            (
+                "balancing_posting",
+                "balancing_posting = $balancing_posting",
+            ),
+        ];
+        let mut statements = Vec::new();
         for i in 0..merged_ids.len() {
-            parts.push(format!(
-                "UPDATE type::record('transactions', $merged_id_{i}) SET
-                    superseded_by = $primary_id,
-                    updated_at = type::datetime($ts);"
+            statements.extend(lww::record_write(
+                "transactions",
+                &format!("merged_id_{i}"),
+                Some(&defaults),
+                original,
+                &format!("m{i}"),
             ));
         }
-        parts.push(
-            "UPDATE type::record('transactions', $primary_id) SET
-                postings = $combined_postings,
-                description = $combined_description,
-                attachment = $combined_attachment,
-                merged_ids = $merged_ids,
-                balancing_posting = $balancing_posting,
-                updated_at = type::datetime($ts);"
-                .to_string(),
-        );
-        parts.push("COMMIT TRANSACTION;".to_string());
-        let query_str = parts.join("\n");
+        statements.extend(lww::record_write(
+            "transactions",
+            "primary_id",
+            Some(&defaults),
+            primary,
+            "p",
+        ));
 
         let mut q = db
-            .query(query_str.as_str())
-            .bind(("primary_id", primary_id))
-            .bind(("merged_ids", merged_ids.clone()))
+            .query(lww::transaction(&statements))
+            .bind(("key", lww::edit_key(event)))
+            .bind(("ts", event.timestamp.to_rfc3339()));
+        for (i, mid) in merged_ids.iter().enumerate() {
+            q = lww::bind_stamps(q, "transactions", mid, original, &format!("m{i}"))
+                .bind((format!("merged_id_{i}"), mid.clone()));
+        }
+        q = lww::bind_stamps(q, "transactions", &primary_id, primary, "p");
+        q.bind(("primary_id", primary_id))
+            .bind(("merged_ids", merged_ids))
             .bind(("combined_postings", combined_postings))
             .bind(("combined_description", combined_description))
             .bind(("combined_attachment", combined_attachment))
             .bind(("balancing_posting", balancing_posting))
-            .bind(("ts", ts));
-        for (i, mid) in merged_ids.iter().enumerate() {
-            q = q.bind((format!("merged_id_{i}"), mid.clone()));
-        }
-        q.await?.check()?;
+            .await?
+            .check()?;
         Ok(())
     }
 
@@ -490,25 +421,28 @@ impl BudgetProjection {
         let hidden = event.payload["hidden"].as_bool().unwrap_or(false);
         let is_liquid = event.payload["is_liquid"].as_bool().unwrap_or(false);
 
-        // UPSERT … SET (not CREATE … CONTENT): the same account is now an
-        // idempotent override target — re-declaring, renaming, hiding, or
-        // marking-liquid an already-seen account must update in place, not
-        // error. SET rather than CONTENT so an override only touches the fields
-        // it owns and leaves any other state on the row intact.
-        db.query(
-            "UPSERT type::record('accounts', $account) SET
-                commodity = $commodity,
-                display_name = $display_name,
-                hidden = $hidden,
-                is_liquid = $is_liquid",
-        )
-        .bind(("account", account))
-        .bind(("commodity", commodity))
-        .bind(("display_name", display_name))
-        .bind(("hidden", hidden))
-        .bind(("is_liquid", is_liquid))
-        .await?
-        .check()?;
+        // Every override re-sends the account whole, so one stamp covers all four fields.
+        let fields: &[(&str, &str)] = &[(
+            "override",
+            "commodity = $commodity, display_name = $display_name,
+             hidden = $hidden, is_liquid = $is_liquid",
+        )];
+        let sql = lww::transaction(&lww::record_write(
+            "accounts",
+            "account",
+            Some("commodity = commodity ?? ''"),
+            fields,
+            "s",
+        ));
+        let q = db.query(sql).bind(("key", lww::edit_key(event)));
+        lww::bind_stamps(q, "accounts", &account, fields, "s")
+            .bind(("account", account))
+            .bind(("commodity", commodity))
+            .bind(("display_name", display_name))
+            .bind(("hidden", hidden))
+            .bind(("is_liquid", is_liquid))
+            .await?
+            .check()?;
         Ok(())
     }
 
@@ -526,20 +460,21 @@ impl BudgetProjection {
             .unwrap_or_default()
             .to_string();
 
-        // UPSERT — same category re-set replaces in place (idempotent).
-        db.query(
-            "UPSERT type::record('budgets', $category) CONTENT {
-                amount: $amount,
-                period: $period,
-                removed: false
-            }",
+        // Keyed by category: a set after a removal is a new budget for that category, not an
+        // edit of the removed one, so it competes with the removal by edit time.
+        write_budget(
+            event,
+            db,
+            category,
+            true,
+            &[
+                ("amount", "amount = $amount"),
+                ("period", "period = $period"),
+                ("removed", "removed = false"),
+            ],
+            |q| q.bind(("amount", amount)).bind(("period", period)),
         )
-        .bind(("category", category))
-        .bind(("amount", amount))
-        .bind(("period", period))
-        .await?
-        .check()?;
-        Ok(())
+        .await
     }
 
     async fn on_budget_updated(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -558,29 +493,21 @@ impl BudgetProjection {
             .and_then(|v| v.as_str())
             .map(String::from);
 
-        let mut sets: Vec<&str> = Vec::new();
+        let mut fields: Vec<(&str, &str)> = Vec::new();
         if amount.is_some() {
-            sets.push("amount = $amount");
+            fields.push(("amount", "amount = $amount"));
         }
         if period.is_some() {
-            sets.push("period = $period");
+            fields.push(("period", "period = $period"));
         }
-        if sets.is_empty() {
+        if fields.is_empty() {
             return Ok(());
         }
-        let query_str = format!(
-            "UPDATE type::record('budgets', $category) SET {}",
-            sets.join(", ")
-        );
-        let mut q = db.query(query_str.as_str()).bind(("category", category));
-        if let Some(a) = amount {
-            q = q.bind(("amount", a));
-        }
-        if let Some(p) = period {
-            q = q.bind(("period", p));
-        }
-        q.await?.check()?;
-        Ok(())
+        // Not created if missing: a budget without its period would reach the screen.
+        write_budget(event, db, category, false, &fields, |q| {
+            q.bind(("amount", amount)).bind(("period", period))
+        })
+        .await
     }
 
     async fn on_budget_removed(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -588,12 +515,16 @@ impl BudgetProjection {
             .as_str()
             .unwrap_or_default()
             .to_string();
-
-        db.query("UPDATE type::record('budgets', $category) SET removed = true")
-            .bind(("category", category))
-            .await?
-            .check()?;
-        Ok(())
+        // Created if missing, so the set arriving after it lands already removed.
+        write_budget(
+            event,
+            db,
+            category,
+            true,
+            &[("removed", "removed = true")],
+            |q| q,
+        )
+        .await
     }
 
     async fn on_recurring_detected(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -603,22 +534,32 @@ impl BudgetProjection {
             .to_string();
         let pattern = event.payload["pattern"].clone();
 
-        // `status = status ?? 'detected'`, and CONTENT → SET, so a re-detection
-        // cannot walk a resolved pattern backwards. `derive_pattern_id` is
-        // deterministic across devices while the scanner's skip check is purely
-        // local, so a device that never materialized the row re-detects and its
-        // event used to reset a peer's confirmed/dismissed pattern back to
-        // `detected` — and replay made it stick. `auto_import_projection`
-        // already takes exactly this care.
-        db.query(
-            "UPSERT type::record('recurring_patterns', $pattern_id) SET
-                pattern = $pattern,
-                status = status ?? 'detected'",
-        )
-        .bind(("pattern_id", pattern_id))
-        .bind(("pattern", pattern))
-        .await?
-        .check()?;
+        // A detection never sets the status: `derive_pattern_id` is deterministic across
+        // devices while the scanner's skip check is local, so a device re-detects a pattern a
+        // peer already resolved. A resolution that folded before any row existed left its
+        // value on its stamp, and the row starts from it.
+        let fields: &[(&str, &str)] = &[("pattern", "pattern = $pattern")];
+        let sql = lww::transaction(&lww::record_write(
+            "recurring_patterns",
+            "pattern_id",
+            Some(
+                "pattern = pattern ?? $pattern,
+                 status = status
+                    ?? (SELECT VALUE value FROM type::record('edit_stamps', $status_stamp))[0]
+                    ?? 'detected'",
+            ),
+            fields,
+            "s",
+        ));
+        let q = db.query(sql).bind(("key", lww::edit_key(event))).bind((
+            "status_stamp",
+            lww::stamp_id("recurring_patterns", &pattern_id, "status"),
+        ));
+        lww::bind_stamps(q, "recurring_patterns", &pattern_id, fields, "s")
+            .bind(("pattern_id", pattern_id))
+            .bind(("pattern", pattern))
+            .await?
+            .check()?;
         Ok(())
     }
 
@@ -633,13 +574,84 @@ impl BudgetProjection {
             .unwrap_or_default()
             .to_string();
 
-        db.query("UPDATE type::record('recurring_patterns', $pattern_id) SET status = $status")
+        // Not created if missing (a row needs its pattern), so the value rides on the stamp
+        // until the detection arrives and reads it.
+        let sql = lww::transaction(&[lww::guarded(
+            "recurring_patterns",
+            "stamp",
+            "key",
+            "UPDATE type::record('recurring_patterns', $pattern_id) SET status = $status;
+             UPSERT type::record('edit_stamps', $stamp) SET value = $status",
+        )]);
+        db.query(sql)
+            .bind((
+                "stamp",
+                lww::stamp_id("recurring_patterns", &pattern_id, "status"),
+            ))
+            .bind(("key", lww::edit_key(event)))
             .bind(("pattern_id", pattern_id))
             .bind(("status", status.to_string()))
             .await?
             .check()?;
         Ok(())
     }
+}
+
+/// Every required column, keeping whatever the row already holds.
+fn txn_defaults() -> String {
+    format!(
+        "date = date ?? '', description = description ?? '', postings = postings ?? [],
+         tags_top = tags_top ?? [], removed = removed ?? false, merged_ids = merged_ids ?? [],
+         cleared = cleared ?? false, {}, {}",
+        lww::KEEP_EARLIEST_CREATED_AT,
+        lww::TOUCH_UPDATED_AT
+    )
+}
+
+/// One transaction's write: the row is created if missing, then each field lands if this is
+/// its latest edit.
+async fn write_txn(
+    event: &Event,
+    db: &Database,
+    txn_id: String,
+    fields: &[(&str, &str)],
+    bind: impl FnOnce(lww::Query<'_>) -> lww::Query<'_>,
+) -> Result<(), EventError> {
+    let defaults = txn_defaults();
+    let sql = lww::transaction(&lww::record_write(
+        "transactions",
+        "txn_id",
+        Some(&defaults),
+        fields,
+        "s",
+    ));
+    let q = db
+        .query(sql)
+        .bind(("key", lww::edit_key(event)))
+        .bind(("ts", event.timestamp.to_rfc3339()));
+    let q = lww::bind_stamps(q, "transactions", &txn_id, fields, "s").bind(("txn_id", txn_id));
+    bind(q).await?.check()?;
+    Ok(())
+}
+
+/// One budget's write, created if missing only when `create` says so.
+async fn write_budget(
+    event: &Event,
+    db: &Database,
+    category: String,
+    create: bool,
+    fields: &[(&str, &str)],
+    bind: impl FnOnce(lww::Query<'_>) -> lww::Query<'_>,
+) -> Result<(), EventError> {
+    let defaults = create
+        .then_some("amount = amount ?? '', period = period ?? '', removed = removed ?? false");
+    let sql = lww::transaction(&lww::record_write(
+        "budgets", "category", defaults, fields, "s",
+    ));
+    let q = db.query(sql).bind(("key", lww::edit_key(event)));
+    let q = lww::bind_stamps(q, "budgets", &category, fields, "s").bind(("category", category));
+    bind(q).await?.check()?;
+    Ok(())
 }
 
 #[cfg(test)]
