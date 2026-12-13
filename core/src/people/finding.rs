@@ -1084,4 +1084,65 @@ mod tests {
             .unwrap();
         assert_eq!(again, Report::default());
     }
+
+    /// An entry written offline three days ago reaches the server today. Ruling 106: an
+    /// older mention still gets its pointer, only no question (review T15).
+    #[tokio::test]
+    async fn a_journal_entry_that_syncs_days_late_still_gets_its_mentions() {
+        let db = crate::db::test_db().await;
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![Box::new(NotesProjection), Box::new(PeopleProjection)],
+        );
+        runner.init_all().await.unwrap();
+        init_schema(&db).await.unwrap();
+        let writer = EventWriter::new(
+            Arc::new(SurrealEventStore::new(db.clone())),
+            runner,
+            ALL_FEATURES.iter().copied().collect(),
+            "server",
+        );
+        let added = PersonAddedPayload {
+            person_id: "bc".into(),
+            name: "Robert Chen".into(),
+            provisional: false,
+        };
+        records::append(&writer, EventType::PersonAdded, "bc", &added)
+            .await
+            .unwrap();
+        let written = "2026-11-24";
+        writer
+            .append_new(crate::events::NewEvent {
+                id: None,
+                event_type: EventType::JournalEntryCreated.to_string(),
+                aggregate_id: written.into(),
+                timestamp: "2026-11-24T14:10:00Z".parse().unwrap(),
+                device_id: "phone".into(),
+                payload: json!({"journal_id": written, "date": written,
+                                "raw_text": "⟦2026-11-24 09:10 EST⟧Robert sent the reference"}),
+            })
+            .await
+            .unwrap();
+        let llm = Scripted(json!({"names": [{"line": 1, "name": "Robert"}]}));
+        let today = "2026-11-27".parse().unwrap();
+        let r = run(
+            &db,
+            &writer,
+            Some(&llm),
+            None,
+            today,
+            chrono_tz::America::Toronto,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.mentions, 1, "the late entry was never read");
+
+        let mut resp = db
+            .query("SELECT name, source_kind, line FROM people_mentions")
+            .await
+            .unwrap();
+        let rows: Vec<MentionOut> = resp.take(0).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Robert");
+    }
 }

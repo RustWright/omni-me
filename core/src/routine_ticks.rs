@@ -557,4 +557,75 @@ mod tests {
         let missing = unevidenced(&db, day).await.unwrap();
         assert_eq!(missing.len(), 2);
     }
+
+    /// A line written offline at 08:10 syncs after a 09:00 line was read, and a second line
+    /// lands in that same minute: both are read once (review T8).
+    #[tokio::test]
+    async fn a_line_that_syncs_after_a_later_one_is_still_read() {
+        use crate::config::ALL_FEATURES;
+        use crate::events::{
+            NotesProjection, ProjectionRunner, RoutinesProjection, SurrealEventStore,
+        };
+        use std::sync::Arc;
+
+        let db = crate::db::test_db().await;
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![Box::new(NotesProjection), Box::new(RoutinesProjection)],
+        );
+        runner.init_all().await.unwrap();
+        init_schema(&db).await.unwrap();
+        let writer = EventWriter::new(
+            Arc::new(SurrealEventStore::new(db.clone())),
+            runner,
+            ALL_FEATURES.iter().copied().collect(),
+            "server",
+        );
+        db.query(
+            "CREATE routine_items:a SET group_id = 'g', name = 'Meditation',
+                 estimated_duration_min = 15, order_num = 0, removed = false;
+             CREATE journal_entries:d SET journal_id = 'j', date = '2026-11-06',
+                 raw_text = '⟦2026-11-06 09:00 EST⟧Coffee',
+                 tags = [], closed = false, complete = false,
+                 created_at = time::now(), updated_at = time::now();",
+        )
+        .await
+        .unwrap()
+        .check()
+        .unwrap();
+        let llm = Scripted(json!({"ticks": []}));
+        let day = NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
+        let tz = chrono_tz::America::Toronto;
+        assert_eq!(
+            run(&db, &writer, &llm, &[day], tz)
+                .await
+                .unwrap()
+                .lines_read,
+            1
+        );
+
+        db.query(
+            "UPDATE journal_entries:d SET raw_text =
+                 '⟦2026-11-06 08:10 EST⟧Meditated\n⟦2026-11-06 09:00 EST⟧Coffee\n⟦2026-11-06 09:00 EST⟧Walked'",
+        )
+        .await
+        .unwrap()
+        .check()
+        .unwrap();
+        assert_eq!(
+            run(&db, &writer, &llm, &[day], tz)
+                .await
+                .unwrap()
+                .lines_read,
+            2,
+            "the late 08:10 line and the second 09:00 line were never read"
+        );
+        assert_eq!(
+            run(&db, &writer, &llm, &[day], tz)
+                .await
+                .unwrap()
+                .lines_read,
+            0
+        );
+    }
 }

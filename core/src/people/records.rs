@@ -437,4 +437,37 @@ mod tests {
         assert_eq!(apart.len(), 2);
         assert!(apart.iter().all(|p| p.mentions == 1 && p.merged.is_empty()));
     }
+
+    /// Two devices merge two people into each other before either syncs (review T16). The
+    /// views show one person or two, never a pair listing each other, and no mention twice.
+    #[tokio::test]
+    async fn two_people_merged_into_each_other_never_list_each_other() {
+        let (db, w) = harness().await;
+        add(&w, "bob", "Bob", false).await;
+        add(&w, "bobby", "Bobby Chen", false).await;
+        let a = mention(&w, "2026-10-30", "Coffee with Bob.", "Bob").await;
+        let b = mention(&w, "2026-11-02", "Bobby wrote back.", "Bobby").await;
+        answer(&w, &a, link("bob"), false).await;
+        answer(&w, &b, link("bobby"), false).await;
+        for (from, into) in [("bob", "bobby"), ("bobby", "bob")] {
+            let merge = PersonMergeSetPayload {
+                from: from.into(),
+                into: Some(into.into()),
+            };
+            append(&w, EventType::PersonMergeSet, from, &merge)
+                .await
+                .unwrap();
+        }
+        let people = everyone(&db).await.unwrap();
+        assert!(matches!(people.len(), 1 | 2), "{people:?}");
+        assert_eq!(people.iter().map(|p| p.mentions).sum::<usize>(), 2);
+        for p in &people {
+            for other in &p.merged {
+                let listed_back = people
+                    .iter()
+                    .any(|q| &q.id == other && q.merged.contains(&p.id));
+                assert!(!listed_back, "{} and {other} list each other", p.id);
+            }
+        }
+    }
 }

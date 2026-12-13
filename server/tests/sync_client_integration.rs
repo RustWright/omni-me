@@ -396,7 +396,7 @@ async fn a_reconciled_older_autosave_never_replaces_a_newer_body() {
         aggregate_id: date.into(),
         timestamp: at(when),
         device_id: device.into(),
-        payload: serde_json::json!({ "raw_text": body }),
+        payload: serde_json::json!({ "journal_id": date, "raw_text": body }),
     };
     let journal = |db: omni_me_core::db::Database, date: &'static str| async move {
         let mut resp = db

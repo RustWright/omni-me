@@ -81,6 +81,42 @@ async fn reconcile(app: &tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+/// What a scheduled notification shows.
+#[cfg_attr(not(mobile), allow(dead_code))]
+#[derive(Debug, Default)]
+struct Shown {
+    title: Option<String>,
+    body: Option<String>,
+}
+
+/// The pending reminders to cancel, and the wanted ones to schedule. A pending one stays only
+/// while a wanted one has its id and title. Outside `apply`, which only a phone compiles, so
+/// it can be tested.
+#[cfg_attr(not(mobile), allow(dead_code))]
+fn diff<'a>(
+    pending: &std::collections::HashMap<i32, Shown>,
+    wanted: &'a [omni_me_core::planning::reminders::BlockReminder],
+) -> (
+    Vec<i32>,
+    Vec<&'a omni_me_core::planning::reminders::BlockReminder>,
+) {
+    let mut stale: Vec<i32> = pending
+        .iter()
+        .filter(|(id, shown)| {
+            !wanted
+                .iter()
+                .any(|w| w.id == **id && shown.title.as_deref() == Some(w.title.as_str()))
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    stale.sort_unstable();
+    let missing = wanted
+        .iter()
+        .filter(|w| !pending.contains_key(&w.id) || stale.contains(&w.id))
+        .collect();
+    (stale, missing)
+}
+
 /// Brings the scheduled notifications in line with `wanted`: cancels any not wanted or whose
 /// title changed, schedules any missing.
 #[cfg(mobile)]
@@ -94,29 +130,23 @@ fn apply(
     };
 
     let n = app.notification();
-    let pending: HashMap<i32, Option<String>> = n
+    let pending: HashMap<i32, Shown> = n
         .pending()
         .map_err(|e| e.to_string())?
         .into_iter()
-        .map(|p| (p.id(), p.title().map(str::to_string)))
+        .map(|p| {
+            let shown = Shown {
+                title: p.title().map(str::to_string),
+                body: p.body().map(str::to_string),
+            };
+            (p.id(), shown)
+        })
         .collect();
 
-    let stale: Vec<i32> = pending
-        .iter()
-        .filter(|(id, title)| {
-            !wanted
-                .iter()
-                .any(|w| w.id == **id && title.as_deref() == Some(w.title.as_str()))
-        })
-        .map(|(id, _)| *id)
-        .collect();
+    let (stale, missing) = diff(&pending, wanted);
     if !stale.is_empty() {
         n.cancel(stale.clone()).map_err(|e| e.to_string())?;
     }
-    let missing: Vec<_> = wanted
-        .iter()
-        .filter(|w| !pending.contains_key(&w.id) || stale.contains(&w.id))
-        .collect();
     if missing.is_empty() {
         tracing::debug!(scheduled = wanted.len(), "block reminders: in step");
         return Ok(());
@@ -166,4 +196,57 @@ fn apply(
         "block reminders: reconciled"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use omni_me_core::planning::reminders::BlockReminder;
+
+    use super::{Shown, diff};
+
+    fn wanted(id: i32, title: &str, body: &str) -> BlockReminder {
+        BlockReminder {
+            id,
+            action: None,
+            at: chrono::Utc::now(),
+            title: title.into(),
+            body: body.into(),
+        }
+    }
+
+    fn held(id: i32, title: &str, body: &str) -> HashMap<i32, Shown> {
+        HashMap::from([(
+            id,
+            Shown {
+                title: Some(title.into()),
+                body: Some(body.into()),
+            },
+        )])
+    }
+
+    #[test]
+    fn an_unchanged_set_does_nothing() {
+        let w = [wanted(1, "Essay", "14:15\u{2013}15:45")];
+        let (stale, missing) = diff(&held(1, "Essay", "14:15\u{2013}15:45"), &w);
+        assert!(stale.is_empty() && missing.is_empty());
+    }
+
+    #[test]
+    fn a_rename_cancels_and_reschedules() {
+        let w = [wanted(1, "Thesis", "14:15\u{2013}15:45")];
+        let (stale, missing) = diff(&held(1, "Essay", "14:15\u{2013}15:45"), &w);
+        assert_eq!(stale, [1]);
+        assert_eq!(missing.len(), 1);
+    }
+
+    /// A re-plan that keeps a block's start and title but moves its end (review T14).
+    #[test]
+    fn a_moved_end_reschedules() {
+        let w = [wanted(1, "Essay", "14:15\u{2013}16:15")];
+        let (stale, missing) = diff(&held(1, "Essay", "14:15\u{2013}15:45"), &w);
+        assert_eq!(stale, [1], "the phone keeps showing the old end");
+        assert_eq!(missing.len(), 1);
+    }
 }

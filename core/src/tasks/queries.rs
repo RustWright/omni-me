@@ -412,6 +412,30 @@ size = "USER"
         assert!(taken_over(&db, None).await.unwrap().is_empty());
     }
 
+    /// Slugs hold hyphens, so one can prefix another: `garden` must not claim
+    /// `garden-shed-0001`, an id its own index never held (review T18).
+    #[tokio::test]
+    async fn a_slug_that_prefixes_another_claims_none_of_its_ids() {
+        let (db, writer) = harness().await;
+        writer
+            .append_new(NewEvent {
+                id: None,
+                event_type: EventType::TaskCreated.to_string(),
+                aggregate_id: "01SHED".into(),
+                timestamp: Utc::now(),
+                device_id: "phone".into(),
+                payload: serde_json::json!({"task_id": "01SHED", "title": "Fix the door",
+                                            "hub_id": "garden-shed-0001"}),
+            })
+            .await
+            .unwrap();
+        assert!(
+            taken_over(&db, Some("garden")).await.unwrap().is_empty(),
+            "the shorter slug claimed the longer one's id"
+        );
+        assert_eq!(taken_over(&db, Some("garden-shed")).await.unwrap().len(), 1);
+    }
+
     /// A deadline the instructor moves moves the task attached to it; an unchanged read is
     /// not recorded again.
     #[tokio::test]

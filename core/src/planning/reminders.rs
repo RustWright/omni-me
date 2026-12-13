@@ -311,6 +311,28 @@ mod tests {
         assert_eq!(got[0].at, at("2026-11-25T19:15:00Z"));
     }
 
+    /// A block after midnight sits on yesterday's plan: at 00:10 local the 00:30 block of the
+    /// plan dated the day before is still reminded (review T14).
+    #[test]
+    fn a_block_after_midnight_on_yesterdays_plan_is_reminded() {
+        // 00:10 on the 26th in Toronto is 05:10Z.
+        let now = at("2026-11-26T05:10:00Z");
+        let dates = plan_dates(now, TZ);
+        let yesterday: NaiveDate = "2026-11-25".parse().unwrap();
+        assert!(dates.contains(&yesterday), "{dates:?}");
+        let plans = [plan(
+            "2026-11-25",
+            vec![block(
+                "2026-11-26T05:30:00Z",
+                "2026-11-26T06:30:00Z",
+                "Late read",
+            )],
+        )];
+        let got = wanted(&plans, TZ, now, "tok");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].title, "Late read");
+    }
+
     #[test]
     fn the_action_names_its_block_and_nothing_else_parses() {
         let start = at("2026-11-25T19:15:00Z");
