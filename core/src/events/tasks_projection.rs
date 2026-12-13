@@ -6,6 +6,7 @@ use surrealdb::types::SurrealValue;
 use crate::db::Database;
 use crate::tasks::{TaskField, TaskStatus, parse_due};
 
+use super::lww;
 use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 use super::types::{
@@ -29,8 +30,9 @@ impl Projection for TasksProjection {
         Self::NAME
     }
 
+    // 2: fields, timers and snapshots fold by edit time (ruling 140).
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -114,6 +116,7 @@ impl Projection for TasksProjection {
         )
         .await?
         .check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
         Ok(())
     }
 
@@ -157,7 +160,11 @@ impl Projection for TasksProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(
+            db,
+            &["tasks", "task_projects", "hub_indexes", "deadline_feeds"],
+        )
+        .await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -176,7 +183,7 @@ impl Projection for TasksProjection {
             },
             kind @ ("task_timer_started" | "task_timer_paused" | "task_timer_stopped") => {
                 match payload::<TaskTimerPayload>(event) {
-                    Some(p) => on_timer(kind, &p.task_id, event.timestamp, db).await,
+                    Some(p) => on_timer(kind, &p.task_id, event, db).await,
                     None => Ok(()),
                 }
             }
@@ -186,11 +193,15 @@ impl Projection for TasksProjection {
             },
             "task_project_closed" => match payload::<TaskProjectClosedPayload>(event) {
                 Some(p) => {
-                    db.query(
-                        "UPDATE type::record('task_projects', $id) SET closed = true
-                         WHERE project_id = $id",
-                    )
+                    // Created if missing, so the create arriving later lands already closed.
+                    db.query(lww::transaction(&[
+                        format!(
+                            "UPSERT type::record('task_projects', $id) SET {PROJECT_DEFAULTS};"
+                        ),
+                        "UPDATE type::record('task_projects', $id) SET closed = true;".to_string(),
+                    ]))
                     .bind(("id", p.project_id))
+                    .bind(("ts", event.timestamp.to_rfc3339()))
                     .await?
                     .check()?;
                     Ok(())
@@ -240,85 +251,40 @@ async fn on_created(
     db: &Database,
 ) -> Result<(), EventError> {
     let (due_date, due_time) = due_columns(p.due.as_deref());
-    // UPSERT so a replay or a create pulled from another device converges on the row;
-    // status and the timer totals keep any value an earlier-applied event set.
-    db.query(
-        "UPSERT type::record('tasks', $id) SET
-            task_id = $id,
-            title = $title,
-            project_id = $project_id,
-            estimate_min = $estimate_min,
-            due_date = $due_date,
-            due_time = $due_time,
-            scheduled = $scheduled,
-            repeat_rule = $repeat,
-            series_id = $series_id,
-            hub_id = $hub_id,
-            deadline_uid = $deadline_uid,
-            note = $note,
-            status = status ?? 'todo',
-            timer_active_secs = timer_active_secs ?? 0,
-            active_secs_total = active_secs_total ?? 0,
-            elapsed_secs_total = elapsed_secs_total ?? 0,
-            created_at = created_at ?? type::datetime($ts),
-            updated_at = type::datetime($ts)",
-    )
-    .bind(("id", p.task_id.clone()))
-    .bind(("title", p.title.clone()))
-    .bind(("project_id", p.project_id.clone()))
-    .bind(("estimate_min", p.estimate_min.map(i64::from)))
-    .bind(("due_date", due_date))
-    .bind(("due_time", due_time))
-    .bind((
-        "scheduled",
-        p.scheduled.map(|d| d.format("%Y-%m-%d").to_string()),
-    ))
-    .bind(("repeat", p.repeat.clone()))
-    .bind(("series_id", p.series_id.clone()))
-    .bind(("hub_id", p.hub_id.clone()))
-    .bind(("deadline_uid", p.deadline_uid.clone()))
-    .bind(("note", p.note.clone()))
-    .bind(("ts", event.timestamp.to_rfc3339()))
-    .await?
-    .check()?;
-    Ok(())
-}
-
-async fn on_modified(
-    p: &TaskModifiedPayload,
-    event: &Event,
-    db: &Database,
-) -> Result<(), EventError> {
-    // Only the columns named change; each is one fixed clause, never interpolated text.
-    let mut sets = vec!["updated_at = type::datetime($ts)"];
-    if p.title.is_some() {
-        sets.push("title = $title");
-    }
-    if p.project_id.is_some() || p.clear.contains(&TaskField::Project) {
-        sets.push("project_id = $project_id");
-    }
-    if p.estimate_min.is_some() || p.clear.contains(&TaskField::Estimate) {
-        sets.push("estimate_min = $estimate_min");
-    }
-    if p.due.is_some() || p.clear.contains(&TaskField::Due) {
-        sets.push("due_date = $due_date");
-        sets.push("due_time = $due_time");
-    }
-    if p.scheduled.is_some() || p.clear.contains(&TaskField::Scheduled) {
-        sets.push("scheduled = $scheduled");
-    }
-    if p.repeat.is_some() || p.clear.contains(&TaskField::Repeat) {
-        sets.push("repeat_rule = $repeat");
-    }
-    if p.note.is_some() || p.clear.contains(&TaskField::Note) {
-        sets.push("note = $note");
-    }
-    let (due_date, due_time) = due_columns(p.due.as_deref());
-    // UPDATE, not UPSERT: a change to a task this device never saw created has nothing to
-    // change, and an UPSERT would make a row with no title.
-    let sql = format!("UPDATE type::record('tasks', $id) SET {}", sets.join(", "));
-    db.query(sql)
-        .bind(("id", p.task_id.clone()))
+    // UPSERT so a replay or a create pulled from another device converges on the row. Its
+    // fields are edits dated at its creation (ruling 140).
+    let fields: &[(&str, &str)] = &[
+        ("title", "title = $title"),
+        ("project_id", "project_id = $project_id"),
+        ("estimate_min", "estimate_min = $estimate_min"),
+        ("due", "due_date = $due_date, due_time = $due_time"),
+        ("scheduled", "scheduled = $scheduled"),
+        ("repeat_rule", "repeat_rule = $repeat"),
+        ("series_id", "series_id = $series_id"),
+        ("hub_id", "hub_id = $hub_id"),
+        ("deadline_uid", "deadline_uid = $deadline_uid"),
+        ("note", "note = $note"),
+    ];
+    let defaults = format!(
+        "task_id = $rec, title = title ?? '', status = status ?? 'todo',
+         timer_active_secs = timer_active_secs ?? 0, active_secs_total = active_secs_total ?? 0,
+         elapsed_secs_total = elapsed_secs_total ?? 0, {}, {}",
+        lww::KEEP_EARLIEST_CREATED_AT,
+        lww::TOUCH_UPDATED_AT
+    );
+    let sql = lww::transaction(&lww::record_write(
+        "tasks",
+        "rec",
+        Some(&defaults),
+        fields,
+        "s",
+    ));
+    let q = db
+        .query(sql)
+        .bind(("key", lww::edit_key(event)))
+        .bind(("ts", event.timestamp.to_rfc3339()));
+    lww::bind_stamps(q, "tasks", &p.task_id, fields, "s")
+        .bind(("rec", p.task_id.clone()))
         .bind(("title", p.title.clone()))
         .bind(("project_id", p.project_id.clone()))
         .bind(("estimate_min", p.estimate_min.map(i64::from)))
@@ -329,11 +295,107 @@ async fn on_modified(
             p.scheduled.map(|d| d.format("%Y-%m-%d").to_string()),
         ))
         .bind(("repeat", p.repeat.clone()))
+        .bind(("series_id", p.series_id.clone()))
+        .bind(("hub_id", p.hub_id.clone()))
+        .bind(("deadline_uid", p.deadline_uid.clone()))
         .bind(("note", p.note.clone()))
-        .bind(("ts", event.timestamp.to_rfc3339()))
         .await?
         .check()?;
+
+    // Edits and timer steps never create a task, so any that folded before this create found
+    // no row and were dropped. Replay them now, in edit-time order: each fold is guarded, so
+    // re-applying one that did land changes nothing.
+    let store = super::store::SurrealEventStore::new(db.clone());
+    for later in super::store::EventStore::get_by_aggregate(&store, &event.aggregate_id).await? {
+        match later.event_type.as_str() {
+            "task_modified" => {
+                if let Some(m) = payload::<TaskModifiedPayload>(&later) {
+                    on_modified(&m, &later, db).await?;
+                }
+            }
+            "task_status_set" => {
+                if let Some(s) = payload::<TaskStatusSetPayload>(&later) {
+                    on_status(&s, &later, db).await?;
+                }
+            }
+            kind @ ("task_timer_started" | "task_timer_paused" | "task_timer_stopped") => {
+                if let Some(t) = payload::<TaskTimerPayload>(&later) {
+                    on_timer(kind, &t.task_id, &later, db).await?;
+                }
+            }
+            _ => {}
+        }
+    }
     Ok(())
+}
+
+/// A task edit: each field lands if the task exists and this is the field's latest edit.
+/// Never creates the row: a change to a task this device never saw created would make a row
+/// with no title. The create replays it instead.
+async fn write_task(
+    event: &Event,
+    db: &Database,
+    task_id: &str,
+    fields: &[(&str, &str)],
+    bind: impl FnOnce(lww::Query<'_>) -> lww::Query<'_>,
+) -> Result<(), EventError> {
+    let mut statements = lww::record_write("tasks", "rec", None, fields, "s");
+    statements.push(format!(
+        "UPDATE type::record('tasks', $rec) SET {};",
+        lww::TOUCH_UPDATED_AT
+    ));
+    let q = db
+        .query(lww::transaction(&statements))
+        .bind(("key", lww::edit_key(event)))
+        .bind(("ts", event.timestamp.to_rfc3339()));
+    let q = lww::bind_stamps(q, "tasks", task_id, fields, "s").bind(("rec", task_id.to_string()));
+    bind(q).await?.check()?;
+    Ok(())
+}
+
+async fn on_modified(
+    p: &TaskModifiedPayload,
+    event: &Event,
+    db: &Database,
+) -> Result<(), EventError> {
+    // Only the columns named change; each is one fixed clause, never interpolated text.
+    let mut fields: Vec<(&str, &str)> = Vec::new();
+    if p.title.is_some() {
+        fields.push(("title", "title = $title"));
+    }
+    if p.project_id.is_some() || p.clear.contains(&TaskField::Project) {
+        fields.push(("project_id", "project_id = $project_id"));
+    }
+    if p.estimate_min.is_some() || p.clear.contains(&TaskField::Estimate) {
+        fields.push(("estimate_min", "estimate_min = $estimate_min"));
+    }
+    if p.due.is_some() || p.clear.contains(&TaskField::Due) {
+        fields.push(("due", "due_date = $due_date, due_time = $due_time"));
+    }
+    if p.scheduled.is_some() || p.clear.contains(&TaskField::Scheduled) {
+        fields.push(("scheduled", "scheduled = $scheduled"));
+    }
+    if p.repeat.is_some() || p.clear.contains(&TaskField::Repeat) {
+        fields.push(("repeat_rule", "repeat_rule = $repeat"));
+    }
+    if p.note.is_some() || p.clear.contains(&TaskField::Note) {
+        fields.push(("note", "note = $note"));
+    }
+    let (due_date, due_time) = due_columns(p.due.as_deref());
+    write_task(event, db, &p.task_id, &fields, |q| {
+        q.bind(("title", p.title.clone()))
+            .bind(("project_id", p.project_id.clone()))
+            .bind(("estimate_min", p.estimate_min.map(i64::from)))
+            .bind(("due_date", due_date))
+            .bind(("due_time", due_time))
+            .bind((
+                "scheduled",
+                p.scheduled.map(|d| d.format("%Y-%m-%d").to_string()),
+            ))
+            .bind(("repeat", p.repeat.clone()))
+            .bind(("note", p.note.clone()))
+    })
+    .await
 }
 
 async fn on_status(
@@ -342,21 +404,21 @@ async fn on_status(
     db: &Database,
 ) -> Result<(), EventError> {
     let closed = p.status != TaskStatus::Todo;
-    db.query(
-        "UPDATE type::record('tasks', $id) SET
-            status = $status,
-            actual_min = $actual_min,
-            closed_at = $closed_at,
-            updated_at = type::datetime($ts)",
+    write_task(
+        event,
+        db,
+        &p.task_id,
+        &[(
+            "status",
+            "status = $status, actual_min = $actual_min, closed_at = $closed_at",
+        )],
+        |q| {
+            q.bind(("status", p.status.as_str().to_string()))
+                .bind(("actual_min", p.actual_min.filter(|_| closed).map(i64::from)))
+                .bind(("closed_at", closed.then(|| event.timestamp.to_rfc3339())))
+        },
     )
-    .bind(("id", p.task_id.clone()))
-    .bind(("status", p.status.as_str().to_string()))
-    .bind(("actual_min", p.actual_min.filter(|_| closed).map(i64::from)))
-    .bind(("closed_at", closed.then(|| event.timestamp.to_rfc3339())))
-    .bind(("ts", event.timestamp.to_rfc3339()))
-    .await?
-    .check()?;
-    Ok(())
+    .await
 }
 
 /// The timer as stored on a task row.
@@ -449,10 +511,20 @@ fn parse_ts(s: Option<String>) -> Option<DateTime<Utc>> {
         .map(|t| t.with_timezone(&Utc))
 }
 
+/// The task timer's event types, for a replay from the log.
+const TASK_TIMER_STEPS: &[&str] = &[
+    "task_timer_started",
+    "task_timer_paused",
+    "task_timer_stopped",
+];
+
+/// A step folds onto the stored state while steps arrive in edit-time order. One older than a
+/// step already folded means the stored state was built without it, so the timer's steps are
+/// replayed from the log. The same step again changes nothing.
 async fn on_timer(
     kind: &str,
     task_id: &str,
-    at: DateTime<Utc>,
+    event: &Event,
     db: &Database,
 ) -> Result<(), EventError> {
     let mut resp = db
@@ -466,21 +538,90 @@ async fn on_timer(
         .check()?;
     let rows: Vec<TimerRow> = resp.take(0)?;
     let Some(row) = rows.into_iter().next() else {
-        tracing::warn!(task = %task_id, "timer event for a task this device has not seen");
+        // The create replays this step when it lands.
         return Ok(());
     };
-    let mut state = TimerState {
-        running: row.timer_state.as_deref() == Some("running"),
-        session_start: parse_ts(row.timer_session_start),
-        running_since: parse_ts(row.timer_running_since),
-        active_secs: row.timer_active_secs.unwrap_or(0),
-        active_total: row.active_secs_total.unwrap_or(0),
-        elapsed_total: row.elapsed_secs_total.unwrap_or(0),
+    let stamp = lww::stamp_id("tasks", task_id, "timer");
+    let key = lww::edit_key(event);
+    let held = lww::held(db, &stamp).await?;
+    let state = match held.as_deref() {
+        Some(h) if h == key => return Ok(()),
+        Some(h) if h > key.as_str() => {
+            let replayed = replay_timer(db, &event.aggregate_id, TASK_TIMER_STEPS).await?;
+            if let Some(last) = &replayed.last {
+                lww::stamp(db, "tasks", &stamp, last).await?;
+            }
+            replayed.state
+        }
+        _ => {
+            let mut state = TimerState {
+                running: row.timer_state.as_deref() == Some("running"),
+                session_start: parse_ts(row.timer_session_start),
+                running_since: parse_ts(row.timer_running_since),
+                active_secs: row.timer_active_secs.unwrap_or(0),
+                active_total: row.active_secs_total.unwrap_or(0),
+                elapsed_total: row.elapsed_secs_total.unwrap_or(0),
+            };
+            if let Some(step) = TimerStep::of(kind) {
+                state.step(step, event.timestamp);
+            }
+            lww::stamp(db, "tasks", &stamp, &key).await?;
+            state
+        }
     };
-    if let Some(step) = TimerStep::of(kind) {
-        state.step(step, at);
+    write_task_timer(db, task_id, &state, event.timestamp).await
+}
+
+/// One timer rebuilt from the log.
+pub(crate) struct Replayed {
+    /// The first start, if any.
+    pub first_start: Option<DateTime<Utc>>,
+    pub state: TimerState,
+    /// The edit key of the latest step folded. The caller stamps it, so a step the replay
+    /// already counted, folding later on its own, is skipped rather than counted twice.
+    pub last: Option<String>,
+}
+
+/// Every step of one timer in this store, folded in edit-time order. The path for a step that
+/// arrived after a later one.
+pub(crate) async fn replay_timer(
+    db: &Database,
+    aggregate: &str,
+    kinds: &[&str],
+) -> Result<Replayed, EventError> {
+    let store = super::store::SurrealEventStore::new(db.clone());
+    let mut steps: Vec<(String, Event)> =
+        super::store::EventStore::get_by_aggregate(&store, aggregate)
+            .await?
+            .into_iter()
+            .filter(|e| kinds.contains(&e.event_type.as_str()))
+            .map(|e| (lww::edit_key(&e), e))
+            .collect();
+    steps.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out = Replayed {
+        first_start: None,
+        state: TimerState::default(),
+        last: None,
+    };
+    for (key, e) in steps {
+        if let Some(step) = TimerStep::of(&e.event_type) {
+            if step == TimerStep::Start && out.first_start.is_none() {
+                out.first_start = Some(e.timestamp);
+            }
+            out.state.step(step, e.timestamp);
+        }
+        out.last = Some(key);
     }
-    db.query(
+    Ok(out)
+}
+
+async fn write_task_timer(
+    db: &Database,
+    task_id: &str,
+    state: &TimerState,
+    at: DateTime<Utc>,
+) -> Result<(), EventError> {
+    db.query(format!(
         "UPDATE type::record('tasks', $id) SET
             timer_state = $state,
             timer_session_start = $session_start,
@@ -488,8 +629,9 @@ async fn on_timer(
             timer_active_secs = $active,
             active_secs_total = $active_total,
             elapsed_secs_total = $elapsed_total,
-            updated_at = type::datetime($ts)",
-    )
+            {}",
+        lww::TOUCH_UPDATED_AT
+    ))
     .bind(("id", task_id.to_string()))
     .bind(("state", state.label().map(str::to_string)))
     .bind(("session_start", state.session_start.map(|t| t.to_rfc3339())))
@@ -508,37 +650,51 @@ async fn on_project_created(
     event: &Event,
     db: &Database,
 ) -> Result<(), EventError> {
-    db.query(
-        "UPSERT type::record('task_projects', $id) SET
-            project_id = $id,
-            name = $name,
-            course = $course,
-            term = $term,
-            ends_on = $ends_on,
-            closed = closed ?? false,
-            created_at = created_at ?? type::datetime($ts)",
-    )
-    .bind(("id", p.project_id.clone()))
-    .bind(("name", p.name.clone()))
-    .bind(("course", p.course.clone()))
-    .bind(("term", p.term.clone()))
-    .bind((
-        "ends_on",
-        p.ends_on.map(|d| d.format("%Y-%m-%d").to_string()),
-    ))
-    .bind(("ts", event.timestamp.to_rfc3339()))
-    .await?
-    .check()?;
+    // A close that folded first created the row closed, and stays: nothing reopens a project.
+    let fields: &[(&str, &str)] = &[(
+        "project",
+        "name = $name, course = $course, term = $term, ends_on = $ends_on",
+    )];
+    let sql = lww::transaction(&lww::record_write(
+        "task_projects",
+        "id",
+        Some(PROJECT_DEFAULTS),
+        fields,
+        "s",
+    ));
+    let q = db.query(sql).bind(("key", lww::edit_key(event)));
+    lww::bind_stamps(q, "task_projects", &p.project_id, fields, "s")
+        .bind(("id", p.project_id.clone()))
+        .bind(("name", p.name.clone()))
+        .bind(("course", p.course.clone()))
+        .bind(("term", p.term.clone()))
+        .bind((
+            "ends_on",
+            p.ends_on.map(|d| d.format("%Y-%m-%d").to_string()),
+        ))
+        .bind(("ts", event.timestamp.to_rfc3339()))
+        .await?
+        .check()?;
     Ok(())
 }
 
+/// Every required project column, keeping whatever the row already holds.
+const PROJECT_DEFAULTS: &str = "project_id = $id, name = name ?? '', closed = closed ?? false,
+     created_at = created_at ?? type::datetime($ts)";
+
 /// Replace the project's hub rows with the pushed index. Delete then upsert is idempotent, so a
-/// failure part-way converges when the event is applied again.
+/// failure part-way converges when the event is applied again. An index older than the one
+/// held is skipped: the latest push stands (ruling 140).
 async fn on_hub_index(
     p: &HubIndexReceivedPayload,
     event: &Event,
     db: &Database,
 ) -> Result<(), EventError> {
+    let stamp = lww::stamp_id("hub_indexes", &p.project, "row");
+    let key = lww::edit_key(event);
+    if !lww::wins(db, &stamp, &key).await? {
+        return Ok(());
+    }
     db.query(
         "UPSERT type::record('hub_indexes', $project) SET
             project = $project,
@@ -595,15 +751,20 @@ async fn on_hub_index(
         .await?
         .check()?;
     }
-    Ok(())
+    lww::stamp(db, "hub_indexes", &stamp, &key).await
 }
 
-/// Replace the source's deadline rows with this read.
+/// Replace the source's deadline rows with this read, unless a later read is held.
 async fn on_deadline_feed(
     p: &DeadlineFeedReceivedPayload,
     event: &Event,
     db: &Database,
 ) -> Result<(), EventError> {
+    let stamp = lww::stamp_id("deadline_feeds", &p.source, "row");
+    let key = lww::edit_key(event);
+    if !lww::wins(db, &stamp, &key).await? {
+        return Ok(());
+    }
     db.query(
         "UPSERT type::record('deadline_feeds', $source) SET
             source = $source,
@@ -640,7 +801,7 @@ async fn on_deadline_feed(
         .await?
         .check()?;
     }
-    Ok(())
+    lww::stamp(db, "deadline_feeds", &stamp, &key).await
 }
 
 #[cfg(test)]

@@ -379,3 +379,112 @@ async fn reconcile_moves_only_what_each_side_lacks() {
     client.mark_reconciled(&local, 1).await.unwrap();
     assert_eq!(client.reconciled_pass(&local).await.unwrap(), 1);
 }
+
+/// A reconcile moves events older than ones each side already folded, and neither side's
+/// journal goes back to the older body: the device folds what it fetched in the order it
+/// stored them, and the server folds what was pushed on arrival (ruling 140, review L-C1).
+#[tokio::test]
+async fn a_reconciled_older_autosave_never_replaces_a_newer_body() {
+    use omni_me_core::events::{NotesProjection, ProjectionRunner};
+
+    let (url, server_db, _h) = common::start_server_with_db().await;
+    let http = reqwest::Client::new();
+    let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
+    let autosave = |device: &str, id: &str, date: &str, body: &str, when: &str| NewEvent {
+        id: Some(id.into()),
+        event_type: "journal_entry_updated".into(),
+        aggregate_id: date.into(),
+        timestamp: at(when),
+        device_id: device.into(),
+        payload: serde_json::json!({ "raw_text": body }),
+    };
+    let journal = |db: omni_me_core::db::Database, date: &'static str| async move {
+        let mut resp = db
+            .query("SELECT VALUE raw_text FROM type::record('journal_entries', $d)")
+            .bind(("d", date))
+            .await
+            .unwrap();
+        let rows: Vec<String> = resp.take(0).unwrap();
+        rows.into_iter().next()
+    };
+
+    // Fetch leg: the server holds device-b's 10:02 save of the 12th, which device-a stepped
+    // over; device-a has folded its own 10:05 save of that day.
+    // Push leg: the server has folded device-b's 10:05 save of the 13th; device-a's 10:02 save
+    // of that day never reached it.
+    http.post(format!("{url}/sync/push"))
+        .json(&PushRequest {
+            device_id: "device-b".into(),
+            events: vec![
+                autosave(
+                    "device-b",
+                    "b-old",
+                    "2026-12-12",
+                    "10:02 from b",
+                    "2026-12-12T10:02:00Z",
+                ),
+                autosave(
+                    "device-b",
+                    "b-new",
+                    "2026-12-13",
+                    "10:05 from b",
+                    "2026-12-13T10:05:00Z",
+                ),
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let local = device_db().await;
+    let runner = ProjectionRunner::new(local.clone(), vec![Box::new(NotesProjection)]);
+    runner.init_all().await.unwrap();
+    let store = SurrealEventStore::new(local.clone());
+    let mut held = Vec::new();
+    for e in [
+        autosave(
+            "device-a",
+            "a-new",
+            "2026-12-12",
+            "10:05 from a",
+            "2026-12-12T10:05:00Z",
+        ),
+        autosave(
+            "device-a",
+            "a-old",
+            "2026-12-13",
+            "10:02 from a",
+            "2026-12-13T10:02:00Z",
+        ),
+    ] {
+        held.push(store.append(e).await.unwrap());
+    }
+    runner.apply_events(&held).await.unwrap();
+
+    let client = SyncClient::new(url.clone(), "device-a".into());
+    let outcome = client.reconcile(&local).await.unwrap();
+    assert_eq!((outcome.fetched, outcome.pushed), (2, 2));
+
+    // The owed rebuild replays in the order this device stored its events, so the fetched
+    // older save folds last, the order that used to win.
+    runner.init_all().await.unwrap();
+    assert_eq!(
+        journal(local.clone(), "2026-12-12").await.as_deref(),
+        Some("10:05 from a"),
+        "the fetched 10:02 save replaced the device's newer body"
+    );
+    assert_eq!(
+        journal(server_db.clone(), "2026-12-13").await.as_deref(),
+        Some("10:05 from b"),
+        "the pushed 10:02 save replaced the server's newer body"
+    );
+    for date in ["2026-12-12", "2026-12-13"] {
+        assert_eq!(
+            journal(local.clone(), date).await,
+            journal(server_db.clone(), date).await,
+            "device and server disagree on {date}"
+        );
+    }
+}

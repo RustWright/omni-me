@@ -30,6 +30,13 @@ pub async fn server_projections(db: &db::Database) -> ProjectionRunner {
 /// Returns (server_url, join_handle). The tempdir is leaked intentionally —
 /// it must outlive the running server.
 pub async fn start_server() -> (String, tokio::task::JoinHandle<()>) {
+    let (url, _db, handle) = start_server_with_db().await;
+    (url, handle)
+}
+
+/// [`start_server`], also handing back the server's database to read its projections.
+#[allow(dead_code)] // each test binary compiles `common` alone
+pub async fn start_server_with_db() -> (String, db::Database, tokio::task::JoinHandle<()>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("server.db");
     let server_db = db::connect(path.to_str().unwrap()).await.unwrap();
@@ -82,7 +89,7 @@ pub async fn start_server() -> (String, tokio::task::JoinHandle<()>) {
         axum::serve(listener, app).await.unwrap();
     });
 
-    (url, handle)
+    (url, (*db_arc).clone(), handle)
 }
 
 async fn health() -> Json<serde_json::Value> {

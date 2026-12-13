@@ -6,9 +6,10 @@ use surrealdb::types::SurrealValue;
 use crate::calendar::{CalendarEvent, EventTime};
 use crate::db::Database;
 
+use super::lww;
 use super::projection::Projection;
 use super::store::{Event, EventError};
-use super::tasks_projection::{TimerState, TimerStep};
+use super::tasks_projection::{TimerState, TimerStep, replay_timer};
 use super::types::{
     BlockReasonsGivenPayload, BlockTimerPayload, CalendarAnsweredPayload, CalendarChangedPayload,
     CalendarReadPayload, DayPlanAcceptedPayload, HubTrialWeekPayload, MonthGoalsSetPayload,
@@ -34,9 +35,9 @@ impl Projection for PlanningProjection {
 
     /// 2 added `day_plans`, 3 `block_timers`, 4 `month_goals`, 5 the timer on `block_timers`.
     /// `calendar_reads`, `hub_trial_weeks` and `block_reasons` took no bump: no event predates
-    /// them, and a bump rebuilds every device.
+    /// them, and a bump rebuilds every device. 6: every row folds by edit time (ruling 140).
     fn version(&self) -> u32 {
-        5
+        6
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -118,6 +119,7 @@ impl Projection for PlanningProjection {
         )
         .await?
         .check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
         Ok(())
     }
 
@@ -130,46 +132,68 @@ impl Projection for PlanningProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(
+            db,
+            &[
+                "calendar_events",
+                "calendar_answers",
+                "planning_places",
+                "planning_travel",
+                "day_plans",
+                "block_timers",
+                "month_goals",
+                "calendar_reads",
+                "hub_trial_weeks",
+                "block_reasons",
+            ],
+        )
+        .await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
         match event.event_type.as_str() {
             "calendar_changed" => match payload::<CalendarChangedPayload>(event) {
-                Some(p) => on_changed(&p, db).await,
+                Some(p) => on_changed(&p, event, db).await,
                 None => Ok(()),
             },
             "calendar_answered" => match payload::<CalendarAnsweredPayload>(event) {
                 Some(p) => {
                     let body = serde_json::to_string(&p.answer)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
-                    db.query(
-                        "UPSERT type::record('calendar_answers', $key) SET
-                            key = $key, body = $body, answered_at = type::datetime($ts)",
+                    let key = p.answer.key();
+                    put(
+                        db,
+                        event,
+                        "calendar_answers",
+                        &key,
+                        "key = $key, body = $body, answered_at = type::datetime($ts)",
+                        |q| {
+                            q.bind(("key", key.clone()))
+                                .bind(("body", body))
+                                .bind(("ts", event.timestamp.to_rfc3339()))
+                        },
                     )
-                    .bind(("key", p.answer.key()))
-                    .bind(("body", body))
-                    .bind(("ts", event.timestamp.to_rfc3339()))
-                    .await?
-                    .check()?;
-                    Ok(())
+                    .await
                 }
                 None => Ok(()),
             },
             "calendar_read" => match payload::<CalendarReadPayload>(event) {
                 Some(p) => {
-                    db.query(
-                        "UPSERT type::record('calendar_reads', $source) SET
-                            source = $source, ok = $ok, error = $error,
-                            changed_at = type::datetime($ts)",
+                    put(
+                        db,
+                        event,
+                        "calendar_reads",
+                        &p.source.clone(),
+                        "source = $source, ok = $ok, error = $error,
+                         changed_at = type::datetime($ts)",
+                        |q| {
+                            q.bind(("source", p.source))
+                                .bind(("ok", p.ok))
+                                .bind(("error", p.error))
+                                .bind(("ts", event.timestamp.to_rfc3339()))
+                        },
                     )
-                    .bind(("source", p.source))
-                    .bind(("ok", p.ok))
-                    .bind(("error", p.error))
-                    .bind(("ts", event.timestamp.to_rfc3339()))
-                    .await?
-                    .check()?;
-                    Ok(())
+                    .await
                 }
                 None => Ok(()),
             },
@@ -177,21 +201,40 @@ impl Projection for PlanningProjection {
                 Some(p) => {
                     let body = serde_json::to_string(&p)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
-                    if p.home {
-                        db.query("UPDATE planning_places SET home = false WHERE name != $name")
-                            .bind(("name", p.name.clone()))
-                            .await?
-                            .check()?;
-                    }
-                    db.query(
-                        "UPSERT type::record('planning_places', $name) SET
-                            name = $name, home = $home, body = $body",
+                    put(
+                        db,
+                        event,
+                        "planning_places",
+                        &p.name,
+                        "name = $rid, home = home ?? false, body = $body",
+                        |q| q.bind(("body", body)),
                     )
-                    .bind(("name", p.name.clone()))
-                    .bind(("home", p.home))
-                    .bind(("body", body))
-                    .await?
-                    .check()?;
+                    .await?;
+                    // Which place is home is one value across every row: the latest choice
+                    // stands. A place set as not home touches it only while it is the home.
+                    let choose = lww::guarded(
+                        "planning_places",
+                        "home_stamp",
+                        "ekey",
+                        "UPDATE planning_places SET home = false WHERE name != $name;
+                         UPDATE type::record('planning_places', $name) SET home = true",
+                    );
+                    let unset = format!(
+                        "IF (SELECT VALUE home FROM type::record('planning_places', $name))[0] = true {{ {} }};",
+                        lww::guarded(
+                            "planning_places",
+                            "home_stamp",
+                            "ekey",
+                            "UPDATE type::record('planning_places', $name) SET home = false",
+                        )
+                    );
+                    let step = if p.home { choose } else { unset };
+                    db.query(lww::transaction(&[step]))
+                        .bind(("home_stamp", lww::stamp_id("planning_places", "*", "home")))
+                        .bind(("ekey", lww::edit_key(event)))
+                        .bind(("name", p.name))
+                        .await?
+                        .check()?;
                     Ok(())
                 }
                 None => Ok(()),
@@ -199,17 +242,19 @@ impl Projection for PlanningProjection {
             "travel_time_set" => match payload::<TravelTimeSetPayload>(event) {
                 Some(p) => {
                     let (a, b) = crate::planning::places::pair(&p.a, &p.b);
-                    db.query(
-                        "UPSERT type::record('planning_travel', $key) SET
-                            a = $a, b = $b, minutes = $minutes",
+                    put(
+                        db,
+                        event,
+                        "planning_travel",
+                        &format!("{a}/{b}"),
+                        "a = $a, b = $b, minutes = $minutes",
+                        |q| {
+                            q.bind(("a", a))
+                                .bind(("b", b))
+                                .bind(("minutes", i64::from(p.minutes)))
+                        },
                     )
-                    .bind(("key", format!("{a}/{b}")))
-                    .bind(("a", a))
-                    .bind(("b", b))
-                    .bind(("minutes", i64::from(p.minutes)))
-                    .await?
-                    .check()?;
-                    Ok(())
+                    .await
                 }
                 None => Ok(()),
             },
@@ -217,16 +262,18 @@ impl Projection for PlanningProjection {
                 Some(p) => {
                     let body = serde_json::to_string(&p)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
-                    db.query(
-                        "UPSERT type::record('day_plans', $date) SET
-                            date = $date, body = $body, accepted_at = type::datetime($ts)",
+                    put(
+                        db,
+                        event,
+                        "day_plans",
+                        &p.date.to_string(),
+                        "date = $rid, body = $body, accepted_at = type::datetime($ts)",
+                        |q| {
+                            q.bind(("body", body))
+                                .bind(("ts", event.timestamp.to_rfc3339()))
+                        },
                     )
-                    .bind(("date", p.date.to_string()))
-                    .bind(("body", body))
-                    .bind(("ts", event.timestamp.to_rfc3339()))
-                    .await?
-                    .check()?;
-                    Ok(())
+                    .await
                 }
                 None => Ok(()),
             },
@@ -234,48 +281,52 @@ impl Projection for PlanningProjection {
                 Some(p) => {
                     let body = serde_json::to_string(&p)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
-                    db.query(
-                        "UPSERT type::record('month_goals', $month) SET
-                            month = $month, body = $body, set_at = type::datetime($ts)",
+                    put(
+                        db,
+                        event,
+                        "month_goals",
+                        &p.month,
+                        "month = $rid, body = $body, set_at = type::datetime($ts)",
+                        |q| {
+                            q.bind(("body", body))
+                                .bind(("ts", event.timestamp.to_rfc3339()))
+                        },
                     )
-                    .bind(("month", p.month.clone()))
-                    .bind(("body", body))
-                    .bind(("ts", event.timestamp.to_rfc3339()))
-                    .await?
-                    .check()?;
-                    Ok(())
+                    .await
                 }
                 None => Ok(()),
             },
             "hub_trial_week" => match payload::<HubTrialWeekPayload>(event) {
                 Some(p) => {
-                    db.query(
-                        "UPSERT type::record('hub_trial_weeks', $week) SET
-                            week = $week, listed = $listed, acted = $acted",
+                    put(
+                        db,
+                        event,
+                        "hub_trial_weeks",
+                        &p.week.to_string(),
+                        "week = $rid, listed = $listed, acted = $acted",
+                        |q| q.bind(("listed", p.listed)).bind(("acted", p.acted)),
                     )
-                    .bind(("week", p.week.to_string()))
-                    .bind(("listed", p.listed))
-                    .bind(("acted", p.acted))
-                    .await?
-                    .check()?;
-                    Ok(())
+                    .await
                 }
                 None => Ok(()),
             },
             "block_reasons_given" => match payload::<BlockReasonsGivenPayload>(event) {
                 Some(p) => {
                     for a in p.answers {
-                        db.query(
-                            "UPSERT type::record('block_reasons', $key) SET
-                                date = $date, start = $start, reason = $reason, note = $note",
+                        put(
+                            db,
+                            event,
+                            "block_reasons",
+                            &format!("{}/{}", p.date, a.start),
+                            "date = $date, start = $start, reason = $reason, note = $note",
+                            |q| {
+                                q.bind(("date", p.date.to_string()))
+                                    .bind(("start", a.start))
+                                    .bind(("reason", a.reason))
+                                    .bind(("note", a.note))
+                            },
                         )
-                        .bind(("key", format!("{}/{}", p.date, a.start)))
-                        .bind(("date", p.date.to_string()))
-                        .bind(("start", a.start))
-                        .bind(("reason", a.reason))
-                        .bind(("note", a.note))
-                        .await?
-                        .check()?;
+                        .await?;
                     }
                     Ok(())
                 }
@@ -326,6 +377,13 @@ pub(crate) const BLOCK_TIMER_COLUMNS: &str = "SELECT started_at, running, sessio
      running_since, active_secs, active_total, elapsed_total FROM type::record('block_timers', $key)";
 
 /// A pause or stop on a block never started is dropped: there is no timer to change.
+/// The block timer's event types, for a replay from the log.
+const BLOCK_TIMER_STEPS: &[&str] = &[
+    "block_timer_started",
+    "block_timer_paused",
+    "block_timer_stopped",
+];
+
 async fn on_block_timer(
     step: TimerStep,
     p: &BlockTimerPayload,
@@ -338,12 +396,38 @@ async fn on_block_timer(
         .await?
         .check()?;
     let existing: Option<BlockTimerRow> = resp.take::<Vec<BlockTimerRow>>(0)?.into_iter().next();
-    let (started_at, mut state) = match existing {
-        Some(row) => (row.started_at.clone(), row.state()),
-        None if step == TimerStep::Start => (event.timestamp.to_rfc3339(), TimerState::default()),
-        None => return Ok(()),
+    // As a task's timer (`tasks_projection::on_timer`): in order, a step folds onto the stored
+    // state; one older than a step already folded replays the block's steps from the log.
+    let stamp = lww::stamp_id("block_timers", &p.key(), "timer");
+    let key = lww::edit_key(event);
+    let held = lww::held(db, &stamp).await?;
+    let (started_at, state) = match held.as_deref() {
+        Some(h) if h == key => return Ok(()),
+        Some(h) if h > key.as_str() => {
+            let replayed = replay_timer(db, &event.aggregate_id, BLOCK_TIMER_STEPS).await?;
+            if let Some(last) = &replayed.last {
+                lww::stamp(db, "block_timers", &stamp, last).await?;
+            }
+            match replayed.first_start {
+                Some(start) => (start.to_rfc3339(), replayed.state),
+                None => return Ok(()),
+            }
+        }
+        _ => {
+            lww::stamp(db, "block_timers", &stamp, &key).await?;
+            let (started_at, mut state) = match existing {
+                Some(row) => (row.started_at.clone(), row.state()),
+                None if step == TimerStep::Start => {
+                    (event.timestamp.to_rfc3339(), TimerState::default())
+                }
+                // Stamped all the same, so the start arriving later replays rather than
+                // starting a timer this step already paused or stopped.
+                None => return Ok(()),
+            };
+            state.step(step, event.timestamp);
+            (started_at, state)
+        }
     };
-    state.step(step, event.timestamp);
     db.query(
         "UPSERT type::record('block_timers', $key) SET
             date = $date, block_start = $block_start, title = $title, started_at = $started_at,
@@ -372,16 +456,59 @@ fn row_key(source: &str, uid: &str) -> String {
     format!("{source}/{uid}")
 }
 
-async fn on_changed(p: &CalendarChangedPayload, db: &Database) -> Result<(), EventError> {
+/// A diff of the calendar: each occurrence lands only as its latest change, so an older read
+/// arriving late neither restores a removed occurrence nor removes a re-added one.
+async fn on_changed(
+    p: &CalendarChangedPayload,
+    event: &Event,
+    db: &Database,
+) -> Result<(), EventError> {
+    let key = lww::edit_key(event);
     for uid in &p.removed {
+        let id = row_key(&p.source, uid);
+        let stamp = lww::stamp_id("calendar_events", &id, "row");
+        if !lww::wins(db, &stamp, &key).await? {
+            continue;
+        }
         db.query("DELETE type::record('calendar_events', $id)")
-            .bind(("id", row_key(&p.source, uid)))
+            .bind(("id", id))
             .await?
             .check()?;
+        lww::stamp(db, "calendar_events", &stamp, &key).await?;
     }
     for e in &p.upserted {
+        let stamp = lww::stamp_id("calendar_events", &row_key(&p.source, &e.uid), "row");
+        if !lww::wins(db, &stamp, &key).await? {
+            continue;
+        }
         upsert(&p.source, e, db).await?;
+        lww::stamp(db, "calendar_events", &stamp, &key).await?;
     }
+    Ok(())
+}
+
+/// A row that is one value as a whole, bound as `$rid`: written only when this event is its
+/// latest edit (ruling 140).
+async fn put(
+    db: &Database,
+    event: &Event,
+    table: &str,
+    id: &str,
+    set: &str,
+    bind: impl FnOnce(lww::Query<'_>) -> lww::Query<'_>,
+) -> Result<(), EventError> {
+    let sql = lww::transaction(&[lww::guarded(
+        table,
+        "stamp",
+        "ekey",
+        &format!("UPSERT type::record('{table}', $rid) SET {set}"),
+    )]);
+    let q = db
+        .query(sql)
+        .bind(("stamp", lww::stamp_id(table, id, "row")))
+        .bind(("ekey", lww::edit_key(event)))
+        .bind(("rid", id.to_string()));
+    bind(q).await?.check()?;
     Ok(())
 }
 

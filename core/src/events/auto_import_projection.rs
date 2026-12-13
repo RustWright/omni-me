@@ -8,6 +8,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
+use super::lww;
 use super::projection::Projection;
 use super::store::{Event, EventError};
 
@@ -166,6 +167,7 @@ impl Projection for AutoImportProjection {
              DEFINE FIELD IF NOT EXISTS resolve_reason ON auto_import_resolutions TYPE option<string>;",
         )
         .await?.check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
         Ok(())
     }
 
@@ -176,7 +178,7 @@ impl Projection for AutoImportProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(db, &["pending_auto_import_batches"]).await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -295,6 +297,15 @@ impl AutoImportProjection {
             group_members.push(m);
         }
 
+        // The newest message wins the drafts by its own time, not by arrival (ruling 140). No
+        // version bump: a row from before this has no stamp, so its next proposal lands as
+        // before, and pending rows are short-lived.
+        let stamp = lww::stamp_id("pending_auto_import_batches", &record_id, "drafts");
+        let key = lww::edit_key(event);
+        if !lww::wins(db, &stamp, &key).await? {
+            return Ok(());
+        }
+
         db.query(
             "UPSERT type::record('pending_auto_import_batches', $rid) CONTENT {
                 batch_id: $batch_id,
@@ -326,7 +337,7 @@ impl AutoImportProjection {
         // `check` a schema rejection leaves the row stale and reports success.
         // That is how the first version of this write passed its own tests.
         .check()?;
-        Ok(())
+        lww::stamp(db, "pending_auto_import_batches", &stamp, &key).await
     }
 
     async fn on_resolved(

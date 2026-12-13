@@ -1,8 +1,8 @@
 //! SurrealDB projection over the document archive.
 //!
 //! `documents`: a file plus everything read out of it (`docs/src/archive.md`). Rank before
-//! arrival, never after ([`merge_fields`], [`write_text_if_it_outranks`]), or a re-extraction
-//! silently overwrites hand corrections.
+//! edit time, never after ([`merge_fields`], [`write_text_if_it_outranks`]), or a
+//! re-extraction silently overwrites hand corrections.
 
 use async_trait::async_trait;
 use std::collections::BTreeMap;
@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use crate::archive::TextSource;
 use crate::db::Database;
 
+use super::lww;
 use super::projection::{Projection, SearchIndex};
 use super::store::{Event, EventError};
 use super::types::{
@@ -33,7 +34,8 @@ impl Projection for DocumentsProjection {
     fn version(&self) -> u32 {
         // 2: `tags`, and the purge tombstone columns. One bump for both because a
         // bump costs minutes of blank UI on the phone while the rebuild runs.
-        2
+        // 3: equal ranks settle by edit time; a purged document takes no field edit.
+        3
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -96,6 +98,7 @@ impl Projection for DocumentsProjection {
         )
         .await?
         .check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
         Ok(())
     }
 
@@ -127,7 +130,7 @@ impl Projection for DocumentsProjection {
 
     async fn clear_tables(&self, db: &Database) -> Result<(), EventError> {
         db.query("DELETE FROM documents").await?.check()?;
-        Ok(())
+        lww::clear_stamps(db, &["documents"]).await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -191,7 +194,14 @@ impl DocumentsProjection {
         // row. An unconditional `text = $text` here would then overwrite a real
         // reading with the `None` that made transcription necessary in the first
         // place, and nothing would report it.
-        write_text_if_it_outranks(db, &parsed.document_id, parsed.text, &parsed.text_source).await
+        write_text_if_it_outranks(
+            event,
+            db,
+            &parsed.document_id,
+            parsed.text,
+            &parsed.text_source,
+        )
+        .await
     }
 
     async fn on_transcribed(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -218,7 +228,14 @@ impl DocumentsProjection {
             Some("extracted") => TextSource::Extracted,
             _ => TextSource::Transcribed,
         };
-        write_text_if_it_outranks(db, &parsed.document_id, Some(parsed.text), source.as_str()).await
+        write_text_if_it_outranks(
+            event,
+            db,
+            &parsed.document_id,
+            Some(parsed.text),
+            source.as_str(),
+        )
+        .await
     }
 
     /// Tombstone a document: the row stays, marked purged, and its text goes.
@@ -277,6 +294,41 @@ impl DocumentsProjection {
                 }
             };
 
+        // A purged document takes no edit, whatever its time (ruling 142).
+        let purged: bool = db
+            .query("SELECT VALUE purged FROM type::record('documents', $id)")
+            .bind(("id", parsed.document_id.clone()))
+            .await?
+            .check()?
+            .take::<Vec<Option<bool>>>(0)
+            .ok()
+            .and_then(|rows| rows.into_iter().next().flatten())
+            .unwrap_or(false);
+        if purged {
+            return Ok(());
+        }
+
+        // Each key lands only as its latest edit within the best rank: the stamp is rank, then
+        // edit time, so `merge_fields` below only ever sees winners and keeps its rank rule.
+        let time = lww::edit_key(event);
+        let mut incoming = Vec::new();
+        let mut won = Vec::new();
+        for field in parsed.fields {
+            let stamp = lww::stamp_id(
+                "documents",
+                &parsed.document_id,
+                &format!("field:{}", field.key),
+            );
+            let key = format!("{}|{time}", DocumentField::rank(&field.source));
+            if lww::wins(db, &stamp, &key).await? {
+                won.push((stamp, key));
+                incoming.push(field);
+            }
+        }
+        if incoming.is_empty() {
+            return Ok(());
+        }
+
         // Read-modify-write: a per-key rank merge SurrealQL cannot express; safe, as one event
         // applies at a time per device. Decoded through serde, not `SurrealValue`, since
         // `DocumentField` travels in payloads and two contracts would drift.
@@ -291,7 +343,7 @@ impl DocumentsProjection {
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
 
-        let merged = merge_fields(existing, parsed.fields);
+        let merged = merge_fields(existing, incoming);
         // An empty value is a person removing the field: it outranks any re-read,
         // so it stays in `fields`, but the column reads as never set. Tags are
         // the exception, where empty means "every tag taken off".
@@ -342,6 +394,9 @@ impl DocumentsProjection {
         .bind(("tags", tags))
         .await?
         .check()?;
+        for (stamp, key) in won {
+            lww::stamp(db, "documents", &stamp, &key).await?;
+        }
         Ok(())
     }
 }
@@ -369,11 +424,12 @@ fn merge_fields(existing: Vec<DocumentField>, incoming: Vec<DocumentField>) -> V
 }
 
 /// Write a document's text only when its provenance is at least as good as what
-/// the row already holds.
+/// the row already holds, and within one provenance only when it is the later edit.
 ///
-/// `>=`, as in [`merge_fields`], so a re-run with a better model lands; the order is
-/// [`TextSource::rank`]. Read-modify-write, safe for [`DocumentsProjection::on_fields`]'s reason.
+/// The order is [`TextSource::rank`], then edit time (ruling 140). Read-modify-write, safe
+/// for [`DocumentsProjection::on_fields`]'s reason.
 async fn write_text_if_it_outranks(
+    event: &Event,
     db: &Database,
     document_id: &str,
     text: Option<String>,
@@ -405,22 +461,13 @@ async fn write_text_if_it_outranks(
         return Ok(());
     }
 
-    let held: String = db
-        .query("SELECT VALUE text_source FROM type::record('documents', $id)")
-        .bind(("id", document_id.to_string()))
-        .await?
-        .check()?
-        .take::<Vec<Option<String>>>(0)
-        .ok()
-        .and_then(|rows| rows.into_iter().next().flatten())
-        .unwrap_or_else(|| TextSource::None.as_str().to_string());
-
-    if TextSource::rank(text_source) < TextSource::rank(&held) {
+    let stamp = lww::stamp_id("documents", document_id, "text");
+    let key = format!("{}|{}", TextSource::rank(text_source), lww::edit_key(event));
+    if !lww::wins(db, &stamp, &key).await? {
         tracing::debug!(
             document_id,
             incoming = text_source,
-            held = %held,
-            "keeping the better-sourced text already on the row"
+            "keeping the better-sourced or later text already on the row"
         );
         return Ok(());
     }
@@ -436,7 +483,7 @@ async fn write_text_if_it_outranks(
     .bind(("text_source", text_source.to_string()))
     .await?
     .check()?;
-    Ok(())
+    lww::stamp(db, "documents", &stamp, &key).await
 }
 
 #[cfg(test)]

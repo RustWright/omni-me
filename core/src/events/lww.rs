@@ -1,6 +1,6 @@
-//! Folding in edit-time order, whatever order events arrive in: `docs/src/sync.md` § Edit-time
-//! order. Each guarded field keeps a stamp in `edit_stamps`, outside the projection's own rows,
-//! so no reader, screen or assistant query ever sees one.
+//! Folding in edit-time order, whatever order events arrive in: `docs/src/sync.md`
+//! § "Edit-time order". Each guarded field keeps a stamp in `edit_stamps`, outside the
+//! projection's own rows, so no reader, screen or assistant query ever sees one.
 
 use super::store::{Event, EventError};
 use crate::db::Database;

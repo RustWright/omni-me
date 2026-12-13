@@ -8,6 +8,7 @@ use async_trait::async_trait;
 
 use crate::db::Database;
 
+use super::lww;
 use super::projection::Projection;
 use super::store::{Event, EventError};
 use super::types::{
@@ -29,12 +30,13 @@ impl Projection for AssistantProjection {
 
     /// 2 added `assistant_proposals`; 3 added `assistant_messages.scheduled`;
     /// 4 adds `assistant_autonomy`; 5 adds `assistant_thread_state`; 6 adds
-    /// `assistant_messages.prompt_name`.
+    /// `assistant_messages.prompt_name`; 7 folds archives, permissions and decisions by edit
+    /// time (rulings 140, 141).
     /// The bump is what replays the log into the new shape — see
     /// `ProjectionRunner::init_all`, where a changed version rebuilds rather than
     /// merely recording a number.
     fn version(&self) -> u32 {
-        6
+        7
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -154,6 +156,7 @@ impl Projection for AssistantProjection {
         )
         .await?
         .check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
         Ok(())
     }
 
@@ -167,7 +170,15 @@ impl Projection for AssistantProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(
+            db,
+            &[
+                "assistant_proposals",
+                "assistant_autonomy",
+                "assistant_thread_state",
+            ],
+        )
+        .await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -186,7 +197,7 @@ impl Projection for AssistantProjection {
 }
 
 impl AssistantProjection {
-    /// Last write wins by event timestamp, since sync delivers in arrival order.
+    /// Archive and unarchive fold by edit time (ruling 140).
     async fn on_thread_archived(&self, event: &Event, db: &Database) -> Result<(), EventError> {
         let Ok(parsed) =
             serde_json::from_value::<AssistantThreadArchivedPayload>(event.payload.clone())
@@ -194,30 +205,24 @@ impl AssistantProjection {
             tracing::warn!(event_id = %event.id, "skipping an unreadable thread archive");
             return Ok(());
         };
-        let mut stored = db
-            .query(
-                "SELECT <string> archived_at AS archived_at
-                 FROM type::record('assistant_thread_state', $t) WHERE archived_at != NONE",
-            )
-            .bind(("t", parsed.thread_id.clone()))
+        let fields: &[(&str, &str)] = &[(
+            "archived",
+            "archived = $a, archived_at = type::datetime($at)",
+        )];
+        let sql = lww::transaction(&lww::record_write(
+            "assistant_thread_state",
+            "t",
+            Some("thread_id = $t"),
+            fields,
+            "s",
+        ));
+        let q = db.query(sql).bind(("key", lww::edit_key(event)));
+        lww::bind_stamps(q, "assistant_thread_state", &parsed.thread_id, fields, "s")
+            .bind(("t", parsed.thread_id))
+            .bind(("a", parsed.archived))
+            .bind(("at", event.timestamp.to_rfc3339()))
             .await?
             .check()?;
-        let at: Option<String> = stored.take("archived_at").unwrap_or(None);
-        let newer_on_record = at
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok())
-            .is_some_and(|t| t > event.timestamp);
-        if newer_on_record {
-            return Ok(());
-        }
-        db.query(
-            "UPSERT type::record('assistant_thread_state', $t) SET
-                thread_id = $t, archived = $a, archived_at = type::datetime($at)",
-        )
-        .bind(("t", parsed.thread_id))
-        .bind(("a", parsed.archived))
-        .bind(("at", event.timestamp.to_rfc3339()))
-        .await?
-        .check()?;
         Ok(())
     }
 
@@ -332,21 +337,31 @@ impl AssistantProjection {
             .and_then(|v| v.as_str())
             .map(str::to_string);
 
-        db.query(
-            "UPSERT type::record('assistant_autonomy', $action) SET
-                action = $action,
-                granted = $granted,
-                reversible = $reversible,
-                decided_at = type::datetime($ts),
-                revoked_reason = $reason",
-        )
-        .bind(("action", action))
-        .bind(("granted", granted))
-        .bind(("reversible", reversible))
-        .bind(("ts", event.timestamp.to_rfc3339()))
-        .bind(("reason", reason))
-        .await?
-        .check()?;
+        // A grant or revocation restates the whole permission, so one stamp covers it.
+        let fields: &[(&str, &str)] = &[(
+            "permission",
+            "granted = $granted, reversible = $reversible,
+             decided_at = type::datetime($ts), revoked_reason = $reason",
+        )];
+        let sql = lww::transaction(&lww::record_write(
+            "assistant_autonomy",
+            "action",
+            Some(
+                "action = $action, granted = granted ?? false,
+                 decided_at = decided_at ?? type::datetime($ts)",
+            ),
+            fields,
+            "s",
+        ));
+        let q = db.query(sql).bind(("key", lww::edit_key(event)));
+        lww::bind_stamps(q, "assistant_autonomy", &action, fields, "s")
+            .bind(("action", action))
+            .bind(("granted", granted))
+            .bind(("reversible", reversible))
+            .bind(("ts", event.timestamp.to_rfc3339()))
+            .bind(("reason", reason))
+            .await?
+            .check()?;
 
         Ok(())
     }
@@ -417,21 +432,29 @@ impl AssistantProjection {
                 }
             };
 
-        db.query(
-            "UPSERT type::record('assistant_proposals', $id) SET
-                proposal_id = $id,
-                decision = $decision,
-                decided_at = type::datetime($ts),
-                decided_reason = $reason,
-                applied_event_ids = $applied",
-        )
-        .bind(("id", parsed.proposal_id.clone()))
-        .bind(("decision", parsed.decision.clone()))
-        .bind(("ts", event.timestamp.to_rfc3339()))
-        .bind(("reason", parsed.reason.clone()))
-        .bind(("applied", parsed.applied_event_ids.clone()))
-        .await?
-        .check()?;
+        let fields: &[(&str, &str)] = &[(
+            "decision",
+            "decision = $decision, decided_at = type::datetime($ts),
+             decided_reason = $reason, applied_event_ids = $applied",
+        )];
+        let sql = lww::transaction(&lww::record_write(
+            "assistant_proposals",
+            "id",
+            Some("proposal_id = $id"),
+            fields,
+            "s",
+        ));
+        let q = db
+            .query(sql)
+            .bind(("key", decision_key(event, parsed.reason.as_deref())));
+        lww::bind_stamps(q, "assistant_proposals", &parsed.proposal_id, fields, "s")
+            .bind(("id", parsed.proposal_id.clone()))
+            .bind(("decision", parsed.decision.clone()))
+            .bind(("ts", event.timestamp.to_rfc3339()))
+            .bind(("reason", parsed.reason.clone()))
+            .bind(("applied", parsed.applied_event_ids.clone()))
+            .await?
+            .check()?;
 
         Ok(())
     }
@@ -591,6 +614,17 @@ impl AssistantProjection {
 
         Ok(())
     }
+}
+
+/// His answer beats an automatic close whenever either arrives (ruling 141): a decision's key
+/// ranks his decisions above a server-written lapse or supersede, then orders by edit time.
+fn decision_key(event: &Event, reason: Option<&str>) -> String {
+    use crate::planning::plan::{REASON_LAPSED, REASON_SUPERSEDED};
+    let rank = match reason {
+        Some(REASON_LAPSED | REASON_SUPERSEDED) => 0,
+        _ => 1,
+    };
+    format!("{rank}|{}", lww::edit_key(event))
 }
 
 #[cfg(test)]

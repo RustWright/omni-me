@@ -9,8 +9,42 @@ use crate::people::{
     PersonMergeSetPayload, PersonUpdatedPayload, SourceKind,
 };
 
+use super::lww;
 use super::projection::Projection;
 use super::store::{Event, EventError};
+
+/// The value an edit of a person left on its stamp, for a create that folds after it.
+fn carried(stamp: &str) -> String {
+    format!("(SELECT VALUE value FROM type::record('edit_stamps', ${stamp}))[0]")
+}
+
+/// A guarded edit of one person field that also leaves its value on the stamp: a row needs a
+/// name, so it is never created here, and the create that folds later starts from the value.
+fn carry(stamp: &str, field: &str, value: &str) -> String {
+    lww::guarded(
+        "people",
+        stamp,
+        "key",
+        &format!(
+            "UPDATE type::record('people', $id) SET {field} = {value};
+             UPSERT type::record('edit_stamps', ${stamp}) SET value = {value}"
+        ),
+    )
+}
+
+/// Bind the edit key and the three person-field stamps every person write names.
+fn person_stamps<'a>(q: lww::Query<'a>, event: &Event, person: &str) -> lww::Query<'a> {
+    q.bind(("key", lww::edit_key(event)))
+        .bind(("s_name", lww::stamp_id("people", person, "name")))
+        .bind((
+            "s_provisional",
+            lww::stamp_id("people", person, "provisional"),
+        ))
+        .bind((
+            "s_merged_into",
+            lww::stamp_id("people", person, "merged_into"),
+        ))
+}
 
 /// Projection over people, their mentions and the answers about them, and confirmed facts
 /// (`docs/src/people.md`). Rows keep ids as written; merges are read through `merged_into`.
@@ -26,8 +60,9 @@ impl Projection for PeopleProjection {
         Self::NAME
     }
 
+    // 2: fields, answers and toggles fold by edit time (ruling 140); a retraction is final.
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -71,6 +106,7 @@ impl Projection for PeopleProjection {
         )
         .await?
         .check()?;
+        db.query(lww::STAMPS_SCHEMA).await?.check()?;
         Ok(())
     }
 
@@ -82,7 +118,17 @@ impl Projection for PeopleProjection {
         )
         .await?
         .check()?;
-        Ok(())
+        lww::clear_stamps(
+            db,
+            &[
+                "people",
+                "people_answers",
+                "people_exclusions",
+                "people_addresses",
+                "people_facts",
+            ],
+        )
+        .await
     }
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
@@ -92,33 +138,57 @@ impl Projection for PeopleProjection {
                 let Some(p) = payload::<PersonAddedPayload>(event) else {
                     return Ok(());
                 };
-                db.query(
-                    "UPSERT type::record('people', $id) SET name = $name,
-                        provisional = $provisional",
-                )
-                .bind(("id", p.person_id))
-                .bind(("name", p.name))
-                .bind(("provisional", p.provisional))
-                .await?
-                .check()?;
+                // An edit that folded before this create left its value on its stamp, and the
+                // row starts from it; the create's own values land only where they are later.
+                let sql = lww::transaction(&[
+                    format!(
+                        "UPSERT type::record('people', $id) SET
+                            name = name ?? {} ?? $name,
+                            provisional = provisional ?? {} ?? $provisional,
+                            merged_into = merged_into ?? {};",
+                        carried("s_name"),
+                        carried("s_provisional"),
+                        carried("s_merged_into"),
+                    ),
+                    lww::guarded(
+                        "people",
+                        "s_name",
+                        "key",
+                        "UPDATE type::record('people', $id) SET name = $name",
+                    ),
+                    lww::guarded(
+                        "people",
+                        "s_provisional",
+                        "key",
+                        "UPDATE type::record('people', $id) SET provisional = $provisional",
+                    ),
+                ]);
+                person_stamps(db.query(sql), event, &p.person_id)
+                    .bind(("id", p.person_id))
+                    .bind(("name", p.name))
+                    .bind(("provisional", p.provisional))
+                    .await?
+                    .check()?;
             }
             "person_updated" => {
                 let Some(p) = payload::<PersonUpdatedPayload>(event) else {
                     return Ok(());
                 };
-                if let Some(name) = p.name {
-                    db.query("UPDATE type::record('people', $id) SET name = $name")
-                        .bind(("id", p.person_id.clone()))
-                        .bind(("name", name))
-                        .await?
-                        .check()?;
+                let mut statements = Vec::new();
+                if p.name.is_some() {
+                    statements.push(carry("s_name", "name", "$name"));
                 }
                 if p.confirmed {
-                    db.query("UPDATE type::record('people', $id) SET provisional = false")
-                        .bind(("id", p.person_id))
-                        .await?
-                        .check()?;
+                    statements.push(carry("s_provisional", "provisional", "false"));
                 }
+                if statements.is_empty() {
+                    return Ok(());
+                }
+                person_stamps(db.query(lww::transaction(&statements)), event, &p.person_id)
+                    .bind(("id", p.person_id))
+                    .bind(("name", p.name))
+                    .await?
+                    .check()?;
             }
             "mention_recorded" => {
                 let Some(p) = payload::<MentionRecordedPayload>(event) else {
@@ -143,7 +213,20 @@ impl Projection for PeopleProjection {
                 let Some(p) = payload::<MentionAnsweredPayload>(event) else {
                     return Ok(());
                 };
-                if p.guessed && his_answer_stands(db, &p.mention_id).await? {
+                // His answers settle among themselves by edit time and always beat a guess. A
+                // guess lands only on no standing answer of his, and never over a later one,
+                // a clear included.
+                let key = lww::edit_key(event);
+                let his = lww::stamp_id("people_answers", &p.mention_id, "his");
+                let guess = lww::stamp_id("people_answers", &p.mention_id, "guess");
+                let lands = if p.guessed {
+                    !his_answer_stands(db, &p.mention_id).await?
+                        && lww::wins(db, &his, &key).await?
+                        && lww::wins(db, &guess, &key).await?
+                } else {
+                    lww::wins(db, &his, &key).await?
+                };
+                if !lands {
                     return Ok(());
                 }
                 let body = serde_json::to_string(&p.answer)
@@ -160,11 +243,14 @@ impl Projection for PeopleProjection {
                 .bind(("ts", ts))
                 .await?
                 .check()?;
+                let stamp = if p.guessed { guess } else { his };
+                lww::stamp(db, "people_answers", &stamp, &key).await?;
             }
             "mention_excluded" => {
                 let Some(p) = payload::<MentionExcludedPayload>(event) else {
                     return Ok(());
                 };
+                // A toggle: exclude and include share one stamp, and the later one stands.
                 let id = format!("{}/{}", p.mention_id, p.person_id);
                 let q = if p.excluded {
                     "UPSERT type::record('people_exclusions', $id) SET
@@ -172,7 +258,10 @@ impl Projection for PeopleProjection {
                 } else {
                     "DELETE type::record('people_exclusions', $id)"
                 };
-                db.query(q)
+                let q = lww::guarded("people_exclusions", "stamp", "key", q);
+                db.query(lww::transaction(&[q]))
+                    .bind(("stamp", lww::stamp_id("people_exclusions", &id, "state")))
+                    .bind(("key", lww::edit_key(event)))
                     .bind(("id", id))
                     .bind(("mention", p.mention_id))
                     .bind(("person", p.person_id))
@@ -183,13 +272,21 @@ impl Projection for PeopleProjection {
                 let Some(p) = payload::<AddressConfirmedPayload>(event) else {
                     return Ok(());
                 };
+                // A toggle, as exclusions are.
                 let q = if p.confirmed {
                     "UPSERT type::record('people_addresses', $id) SET person_id = $person"
                 } else {
                     "DELETE type::record('people_addresses', $id)"
                 };
-                db.query(q)
-                    .bind(("id", p.address.trim().to_lowercase()))
+                let address = p.address.trim().to_lowercase();
+                let q = lww::guarded("people_addresses", "stamp", "key", q);
+                db.query(lww::transaction(&[q]))
+                    .bind((
+                        "stamp",
+                        lww::stamp_id("people_addresses", &address, "state"),
+                    ))
+                    .bind(("key", lww::edit_key(event)))
+                    .bind(("id", address))
                     .bind(("person", p.person_id))
                     .await?
                     .check()?;
@@ -200,31 +297,44 @@ impl Projection for PeopleProjection {
                 };
                 let body =
                     serde_json::to_string(&p).map_err(|e| EventError::Validation(e.to_string()))?;
-                db.query(
+                // A retracted fact stays gone, whenever its record arrives (ruling 142).
+                let write = lww::guarded(
+                    "people_facts",
+                    "stamp",
+                    "key",
                     "UPSERT type::record('people_facts', $id) SET person_id = $person,
                         body = $body, recorded_at = type::datetime($ts)",
-                )
-                .bind(("id", p.fact_id))
-                .bind(("person", p.person_id))
-                .bind(("body", body))
-                .bind(("ts", ts))
-                .await?
-                .check()?;
+                );
+                db.query(lww::transaction(&[lww::unless_deleted("tomb", &write)]))
+                    .bind(("tomb", lww::tombstone_id("people_facts", &p.fact_id)))
+                    .bind(("stamp", lww::stamp_id("people_facts", &p.fact_id, "body")))
+                    .bind(("key", lww::edit_key(event)))
+                    .bind(("id", p.fact_id))
+                    .bind(("person", p.person_id))
+                    .bind(("body", body))
+                    .bind(("ts", ts))
+                    .await?
+                    .check()?;
             }
             "fact_retracted" => {
                 let Some(p) = payload::<FactRetractedPayload>(event) else {
                     return Ok(());
                 };
-                db.query("DELETE type::record('people_facts', $id)")
-                    .bind(("id", p.fact_id))
-                    .await?
-                    .check()?;
+                db.query(lww::transaction(&[
+                    lww::bury("people_facts", "tomb"),
+                    "DELETE type::record('people_facts', $id);".to_string(),
+                ]))
+                .bind(("tomb", lww::tombstone_id("people_facts", &p.fact_id)))
+                .bind(("id", p.fact_id))
+                .await?
+                .check()?;
             }
             "person_merge_set" => {
                 let Some(p) = payload::<PersonMergeSetPayload>(event) else {
                     return Ok(());
                 };
-                db.query("UPDATE type::record('people', $id) SET merged_into = $into")
+                let sql = lww::transaction(&[carry("s_merged_into", "merged_into", "$into")]);
+                person_stamps(db.query(sql), event, &p.from)
                     .bind(("id", p.from))
                     .bind(("into", p.into))
                     .await?

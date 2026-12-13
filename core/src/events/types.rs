@@ -1777,7 +1777,7 @@ impl DocumentField {
     /// How far this field's origin outranks another's when both claim one key.
     ///
     /// Stops a re-extraction undoing hand corrections, which latest-wins would: a human beats
-    /// anything, a checked parser beats a model, and equal ranks fall back to arrival.
+    /// anything, a checked parser beats a model, and equal ranks fall back to edit time.
     pub fn rank(source: &str) -> u8 {
         if source == "human" {
             2

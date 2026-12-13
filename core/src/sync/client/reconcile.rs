@@ -26,8 +26,9 @@ pub struct ReconcileOutcome {
 }
 
 impl ReconcileOutcome {
-    /// Fetched events are older than what the projections already folded, so only a rebuild
-    /// puts them in order: applied now, an old edit would overwrite a newer one.
+    /// Fetched events are older than what the projections already folded. Folds settle by edit
+    /// time whatever the order (`docs/src/sync.md` § "Edit-time order"), so the rebuild is a
+    /// belt over them; a wipe among the fetched events still needs it.
     pub fn needs_rebuild(&self) -> bool {
         self.fetched > 0 || self.wiped > 0
     }
