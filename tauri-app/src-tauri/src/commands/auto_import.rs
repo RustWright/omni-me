@@ -15,13 +15,23 @@ use omni_me_core::db::queries;
 use omni_me_core::events::{
     AUTOIMPORT_TAG_KEY, AutoImportBatchCommittedPayload, AutoImportBatchDismissedPayload,
     DraftCorrection, DraftTransaction, EventType, ExchangeRateRecordedPayload, NewEvent, Tag,
-    TransactionRecordedPayload,
+    TransactionRecordedPayload, TransactionUpdatedPayload,
 };
 
 use omni_me_core::config::Feature;
 
 use crate::AppState;
 use crate::commands::shared::require_feature;
+
+/// A batch's corrections: external id to the transaction each one rewrites. Written by a
+/// source under `source_metadata.corrects`; none for every other batch.
+fn corrected_transactions(
+    metadata: Option<serde_json::Value>,
+) -> std::collections::HashMap<String, String> {
+    metadata
+        .and_then(|m| serde_json::from_value(m.get("corrects")?.clone()).ok())
+        .unwrap_or_default()
+}
 
 /// `external_id` plus a hash of the draft's content, so a repeated commit collapses (the
 /// projection and the journal both dedupe on the id) while distinct rows stay distinct.
@@ -381,6 +391,7 @@ pub async fn commit_batch(
     let drafts: Vec<DraftTransaction> =
         serde_json::from_value(row.draft_postings.into_json_value())
             .map_err(|e| format!("decode draft_postings: {e}"))?;
+    let corrects = corrected_transactions(row.source_metadata.map(|m| m.into_json_value()));
 
     // fx_rate ↔ fx_commodity must both be Some or both None (the payload's
     // serde contract enforces this on the wire, but commands take String/String
@@ -436,6 +447,23 @@ pub async fn commit_batch(
     for (&idx, row) in indices.iter().zip(&effective) {
         let draft = &drafts[idx];
         accepted_dates.push(row.date);
+        // A correction rewrites the postings of the transaction it names, keeping its id,
+        // category and tags (his call 12-13: a currency conversion approved as a lone half).
+        if let Some(txn_id) = corrects.get(draft.external_id.trim()) {
+            let payload = TransactionUpdatedPayload {
+                txn_id: txn_id.clone(),
+                changes: serde_json::json!({ "postings": row.postings }),
+            };
+            new_events.push(NewEvent {
+                id: None,
+                event_type: EventType::TransactionUpdated.to_string(),
+                aggregate_id: txn_id.clone(),
+                timestamp: Utc::now(),
+                device_id: state.device_id.clone(),
+                payload: serde_json::to_value(&payload).map_err(|e| e.to_string())?,
+            });
+            continue;
+        }
         // Keyed on the draft as proposed, so a re-proposal of the same upstream
         // row collapses onto the corrected transaction instead of duplicating it.
         let txn_id = commit_txn_id(draft);
@@ -741,6 +769,20 @@ mod tests {
             usd, cad,
             "two legs of one charge must not collapse onto one id"
         );
+    }
+
+    /// A batch naming corrections maps each external id to the transaction it rewrites;
+    /// every other batch has none.
+    #[test]
+    fn a_batchs_corrections_are_read_from_its_metadata() {
+        let meta = serde_json::json!({"draft_count": 1, "corrects": {"globepay-B-7": "auto-half"}});
+        let got = corrected_transactions(Some(meta));
+        assert_eq!(
+            got.get("globepay-B-7").map(String::as_str),
+            Some("auto-half")
+        );
+        assert!(corrected_transactions(Some(serde_json::json!({"draft_count": 1}))).is_empty());
+        assert!(corrected_transactions(None).is_empty());
     }
 
     #[test]
