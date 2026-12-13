@@ -488,3 +488,29 @@ async fn a_reconciled_older_autosave_never_replaces_a_newer_body() {
         );
     }
 }
+
+/// More ids than one `/sync/ids` page (5,000): reconcile follows `next` past the boundary
+/// (review T9), against the real page size rather than one shrunk for the test.
+#[tokio::test]
+async fn reconcile_reads_past_the_first_id_page() {
+    const HELD: usize = 5_002;
+    let (url, server_db, _h) = common::start_server_with_db().await;
+    let server = SurrealEventStore::new(server_db);
+    let events: Vec<NewEvent> = (0..HELD)
+        .map(|i| {
+            let id = format!("b-{i:05}");
+            NewEvent {
+                id: Some(id.clone()),
+                ..sample_event("device-b", &id)
+            }
+        })
+        .collect();
+    for chunk in events.chunks(500) {
+        server.append_batch(chunk.to_vec()).await.unwrap();
+    }
+
+    let local = device_db().await;
+    let client = SyncClient::new(url, "device-a".into());
+    assert_eq!(client.reconcile(&local).await.unwrap().fetched, HELD);
+    assert_eq!(client.reconcile(&local).await.unwrap().fetched, 0);
+}

@@ -1267,6 +1267,57 @@ mod tests {
         );
     }
 
+    /// Reconcile's id pages (review T9): the same forced tie, with the device filter in both
+    /// directions, since this query is a sibling of `get_page_after` and not shared with it.
+    #[tokio::test]
+    async fn an_id_page_boundary_inside_one_timestamp_loses_nothing() {
+        let db = test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let base = Utc::now();
+        for i in 0..12 {
+            let device = if i % 2 == 0 { "device-a" } else { "device-b" };
+            store
+                .append(NewEvent {
+                    id: Some(format!("tied-{i:02}")),
+                    event_type: "note_created".into(),
+                    aggregate_id: format!("tied-{i:02}"),
+                    timestamp: base,
+                    device_id: device.into(),
+                    payload: serde_json::json!({"raw_text": "x", "date": "2026-05-01"}),
+                })
+                .await
+                .unwrap();
+        }
+        db.query("UPDATE events SET received_at = type::datetime($at)")
+            .bind(("at", base.to_rfc3339()))
+            .await
+            .unwrap()
+            .check()
+            .unwrap();
+
+        for (own, first) in [(true, 0), (false, 1)] {
+            let expected: Vec<String> = (first..12)
+                .step_by(2)
+                .map(|i| format!("tied-{i:02}"))
+                .collect();
+            for page in [1, 2, 3, 5, 6] {
+                let mut cursor: Option<(DateTime<Utc>, String)> = None;
+                let mut drained = Vec::new();
+                loop {
+                    let after = cursor.as_ref().map(|(at, id)| (*at, id.as_str()));
+                    let ids = store
+                        .get_id_page_after(after, "device-a", own, page)
+                        .await
+                        .unwrap();
+                    let Some(last) = ids.last() else { break };
+                    cursor = Some((last.1, last.0.clone()));
+                    drained.extend(ids.into_iter().map(|(id, _)| id));
+                }
+                assert_eq!(drained, expected, "own={own}, page size {page}");
+            }
+        }
+    }
+
     /// Paging must be lossless: draining page by page with the cursor the
     /// server hands back has to yield every event exactly once, in order.
     /// A page boundary that skipped or repeated a row would be invisible in
