@@ -139,6 +139,51 @@ pub async fn is_autonomous(
     Ok(granted_actions(db).await?.iter().any(|a| a == action_name))
 }
 
+/// Carries out a proposal the user has granted standing permission for, and says whether it did.
+/// It calls the same `inbox::decide` the phone does, so the reversibility rule, the argument
+/// re-validation and the one-batch atomicity all apply unchanged.
+pub async fn carry_out_if_granted(
+    db: &Database,
+    config: &ResolvedConfig,
+    writer: &EventWriter,
+    proposal_id: &str,
+) -> bool {
+    let Ok(Some(proposal)) = crate::assistant::inbox::get(db, proposal_id).await else {
+        return false;
+    };
+    match is_autonomous(db, config, &proposal.action).await {
+        Ok(false) => return false,
+        Ok(true) => {}
+        Err(e) => {
+            // Fail closed: an unreadable grant leaves the proposal waiting for a person.
+            tracing::warn!(error = %e, "could not read autonomy; leaving it for approval");
+            return false;
+        }
+    }
+    tracing::info!(
+        proposal_id = %proposal_id,
+        action = %proposal.action,
+        "carrying out a granted action without asking"
+    );
+    match crate::assistant::inbox::decide(
+        db,
+        config,
+        writer,
+        proposal_id,
+        crate::events::ProposalDecision::Approved,
+        Some("Carried out under a standing grant.".to_string()),
+    )
+    .await
+    {
+        Ok(_) => true,
+        Err(e) => {
+            // Left pending rather than retried: he can decide it by hand from the inbox.
+            tracing::warn!(error = %e, "could not carry it out; leaving it for approval");
+            false
+        }
+    }
+}
+
 /// Allow one action to be carried out without asking.
 ///
 /// Refuses an irreversible action outright. That is the published rule's whole
@@ -365,9 +410,8 @@ mod tests {
     #[tokio::test]
     async fn an_irreversible_action_cannot_be_granted() {
         let (_db, config, writer) = harness().await;
-        // Every action today is reversible, so this asserts against the whole set
-        // rather than a fixture — the day an irreversible one is added, this test
-        // covers it without being edited.
+        // Over the whole set, so a new action is covered without editing this test. Which
+        // actions must be irreversible is pinned to the ruling below, not to these flags.
         for action in actions::available(&config) {
             let outcome = grant(&config, &writer, action.name).await;
             if action.reversible {
@@ -380,6 +424,113 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Ruling 3 (RULINGS.md) names what can never be granted: deletion, purge and
+    /// `transaction.clear`. Flipping one of those flags to reversible fails here.
+    #[test]
+    fn the_actions_ruling_3_names_are_irreversible() {
+        let named = actions::ALL_ACTIONS
+            .iter()
+            .find(|a| a.name == "transaction.clear")
+            .expect("transaction.clear is still an action");
+        assert!(!named.reversible);
+        for action in actions::ALL_ACTIONS {
+            let deletes = action.produces.iter().any(|e| {
+                let kind = e.to_string();
+                kind.ends_with("_deleted") || kind.ends_with("_purged")
+            });
+            assert!(
+                !deletes || !action.reversible,
+                "{} deletes or purges, so it must be irreversible",
+                action.name
+            );
+        }
+    }
+
+    async fn propose(
+        writer: &EventWriter,
+        id: &str,
+        action: &str,
+        args: serde_json::Value,
+        reversible: bool,
+    ) {
+        let payload = AssistantProposalMadePayload {
+            proposal_id: id.into(),
+            thread_id: "t1".into(),
+            message_id: "m1".into(),
+            action: action.into(),
+            args,
+            rationale: "because".into(),
+            reversible,
+        };
+        writer
+            .append_new(NewEvent::assistant_proposal_made("agent", &payload).unwrap())
+            .await
+            .unwrap();
+    }
+
+    /// A grant written straight into the log, as one synced from an older build would arrive,
+    /// never carries out an irreversible proposal.
+    #[tokio::test]
+    async fn a_logged_grant_for_an_irreversible_action_never_applies() {
+        let (db, config, writer) = harness().await;
+        for action in ["transaction.clear", "project.close"] {
+            assert!(actions::lookup(&config, action).is_some(), "{action}");
+            let grant = AutonomyGrantedPayload {
+                action: action.into(),
+                reversible: true,
+            };
+            writer
+                .append_json(EventType::AutonomyGranted, action, &grant)
+                .await
+                .unwrap();
+            assert!(
+                granted_actions(&db)
+                    .await
+                    .unwrap()
+                    .contains(&action.to_string())
+            );
+            assert!(
+                !is_autonomous(&db, &config, action).await.unwrap(),
+                "{action}"
+            );
+        }
+
+        let args = serde_json::json!({ "project_id": "01PROJ000000000000000001" });
+        propose(&writer, "p-close", "project.close", args, false).await;
+        assert!(!carry_out_if_granted(&db, &config, &writer, "p-close").await);
+        let left = crate::assistant::inbox::get(&db, "p-close")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(left.decision, None, "the proposal must stay pending");
+        // Valid as proposed: a person approving it succeeds, so only the grant check held it.
+        crate::assistant::inbox::decide(
+            &db,
+            &config,
+            &writer,
+            "p-close",
+            ProposalDecision::Approved,
+            None,
+        )
+        .await
+        .unwrap();
+    }
+
+    /// The control for the test above: a granted reversible proposal is carried out.
+    #[tokio::test]
+    async fn a_granted_reversible_proposal_is_carried_out() {
+        let (db, config, writer) = harness().await;
+        grant(&config, &writer, "note.create").await.unwrap();
+        let args = serde_json::json!({ "title": "t", "body": "b" });
+        propose(&writer, "p-note", "note.create", args, true).await;
+        assert!(carry_out_if_granted(&db, &config, &writer, "p-note").await);
+        let done = crate::assistant::inbox::get(&db, "p-note")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.decision.as_deref(), Some("approved"));
     }
 
     #[tokio::test]

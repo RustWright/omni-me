@@ -9,13 +9,12 @@ use omni_me_core::assistant::conversation::{PendingQuestion, pending_questions};
 use omni_me_core::assistant::scheduled::{self, ScheduledPrompt};
 use omni_me_core::assistant::specialist::Specialist;
 use omni_me_core::assistant::{
-    Retrievers, Session, answer_payload, inbox, promotion, proposals, skipped_payload,
+    Retrievers, Session, answer_payload, promotion, proposals, skipped_payload,
 };
 use omni_me_core::config::{Feature, ResolvedConfig};
 use omni_me_core::db::Database;
 use omni_me_core::events::{
     AnswerStop, AssistantProposalMadePayload, AssistantQuestionAskedPayload, EventWriter, NewEvent,
-    ProposalDecision,
 };
 use omni_me_core::llm::LlmClient;
 use omni_me_core::planning::{hub_trial, ritual, rituals};
@@ -545,48 +544,7 @@ impl Responder<'_> {
         // two into a direct write would save an event and lose the only record
         // that says what was carried out and under whose authority.
         for proposal_id in proposed_ids {
-            self.maybe_auto_approve(config, &proposal_id).await;
-        }
-    }
-
-    /// Carry out a proposal the user has already granted standing permission for.
-    ///
-    /// Nothing here re-implements approval: it calls the same `inbox::decide` the
-    /// phone does, so the reversibility rule, the argument re-validation and the
-    /// one-batch atomicity all apply unchanged.
-    async fn maybe_auto_approve(&self, config: &ResolvedConfig, proposal_id: &str) {
-        let Ok(Some(proposal)) = inbox::get(self.db, proposal_id).await else {
-            return;
-        };
-        match promotion::is_autonomous(self.db, config, &proposal.action).await {
-            Ok(false) => return,
-            Ok(true) => {}
-            Err(e) => {
-                // Fail closed: an unreadable grant leaves the proposal waiting for
-                // a person, which is the safe direction of every doubt here.
-                tracing::warn!(error = %e, "could not read autonomy; leaving it for approval");
-                return;
-            }
-        }
-
-        tracing::info!(
-            proposal_id = %proposal_id,
-            action = %proposal.action,
-            "carrying out a granted action without asking"
-        );
-        if let Err(e) = inbox::decide(
-            self.db,
-            config,
-            self.writer,
-            proposal_id,
-            ProposalDecision::Approved,
-            Some("Carried out under a standing grant.".to_string()),
-        )
-        .await
-        {
-            // Left pending rather than retried. The user sees it in the inbox and
-            // can decide by hand, which beats a loop against a failing write.
-            tracing::warn!(error = %e, "could not carry it out; leaving it for approval");
+            promotion::carry_out_if_granted(self.db, config, self.writer, &proposal_id).await;
         }
     }
 
