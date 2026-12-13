@@ -457,24 +457,10 @@ mod tests {
 
     #[tokio::test]
     async fn untouched_runs_pause_it_and_a_reply_in_one_resumes_it() {
-        use std::sync::Arc;
+        use crate::events::{AssistantProjection, AssistantQuestionAskedPayload, NewEvent};
 
-        use crate::config::ALL_FEATURES;
-        use crate::events::{
-            AssistantProjection, AssistantQuestionAskedPayload, EventWriter, NewEvent,
-            ProjectionRunner, SurrealEventStore,
-        };
-
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(AssistantProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(
-            store,
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
-            "agent",
-        );
+        let (db, writer) =
+            crate::testkit::writer(vec![Box::new(AssistantProjection)], "agent").await;
         let ask = |thread: &str, scheduled: bool, day: u32| {
             let payload = AssistantQuestionAskedPayload {
                 thread_id: thread.into(),

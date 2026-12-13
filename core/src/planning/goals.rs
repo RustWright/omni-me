@@ -90,24 +90,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_later_set_replaces_the_month() {
-        use std::sync::Arc;
+        use crate::events::{EventType, NewEvent, PlanningProjection};
 
-        use crate::config::ALL_FEATURES;
-        use crate::events::{
-            EventType, EventWriter, NewEvent, PlanningProjection, ProjectionRunner,
-            SurrealEventStore,
-        };
-
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PlanningProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(
-            store,
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
-            "server",
-        );
+        let (db, writer) =
+            crate::testkit::writer(vec![Box::new(PlanningProjection)], "server").await;
         let set = |goals: &[&str]| MonthGoals {
             month: "2026-12".into(),
             goals: goals.iter().map(|g| g.to_string()).collect(),

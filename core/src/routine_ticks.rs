@@ -440,6 +440,7 @@ pub async fn unevidenced(db: &Database, date: NaiveDate) -> Result<Vec<Item>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testkit::Scripted;
 
     fn at(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
@@ -504,55 +505,16 @@ mod tests {
         );
     }
 
-    struct Scripted(Value);
-
-    #[async_trait::async_trait]
-    impl LlmClient for Scripted {
-        fn model_name(&self) -> &str {
-            "scripted"
-        }
-        async fn complete(&self, _p: &str) -> Result<String, crate::llm::LlmError> {
-            unimplemented!()
-        }
-        async fn complete_json(&self, _p: &str, _s: &Value) -> Result<Value, crate::llm::LlmError> {
-            Ok(self.0.clone())
-        }
-        async fn complete_with_tools(
-            &self,
-            _p: &str,
-            _t: &[crate::llm::ToolDef],
-        ) -> Result<crate::llm::LlmResponse, crate::llm::LlmError> {
-            unimplemented!()
-        }
-        async fn chat(
-            &self,
-            _r: &crate::llm::ChatRequest,
-        ) -> Result<crate::llm::ChatResponse, crate::llm::LlmError> {
-            unimplemented!()
-        }
-    }
-
     #[tokio::test]
     async fn a_line_ticks_at_its_time_once_and_never_again() {
-        use crate::config::ALL_FEATURES;
-        use crate::events::{
-            NotesProjection, ProjectionRunner, RoutinesProjection, SurrealEventStore,
-        };
-        use std::sync::Arc;
+        use crate::events::{NotesProjection, RoutinesProjection};
 
-        let db = crate::db::test_db().await;
-        let runner = ProjectionRunner::new(
-            db.clone(),
+        let (db, writer) = crate::testkit::writer(
             vec![Box::new(NotesProjection), Box::new(RoutinesProjection)],
-        );
-        runner.init_all().await.unwrap();
-        init_schema(&db).await.unwrap();
-        let writer = EventWriter::new(
-            Arc::new(SurrealEventStore::new(db.clone())),
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
             "server",
-        );
+        )
+        .await;
+        init_schema(&db).await.unwrap();
         db.query(
             "CREATE routine_groups:g SET name = 'Morning', frequency = 'daily', order_num = 0,
                  removed = false, created_at = time::now(), updated_at = time::now();
@@ -618,25 +580,14 @@ mod tests {
     /// lands in that same minute: both are read once (review T8).
     #[tokio::test]
     async fn a_line_that_syncs_after_a_later_one_is_still_read() {
-        use crate::config::ALL_FEATURES;
-        use crate::events::{
-            NotesProjection, ProjectionRunner, RoutinesProjection, SurrealEventStore,
-        };
-        use std::sync::Arc;
+        use crate::events::{NotesProjection, RoutinesProjection};
 
-        let db = crate::db::test_db().await;
-        let runner = ProjectionRunner::new(
-            db.clone(),
+        let (db, writer) = crate::testkit::writer(
             vec![Box::new(NotesProjection), Box::new(RoutinesProjection)],
-        );
-        runner.init_all().await.unwrap();
-        init_schema(&db).await.unwrap();
-        let writer = EventWriter::new(
-            Arc::new(SurrealEventStore::new(db.clone())),
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
             "server",
-        );
+        )
+        .await;
+        init_schema(&db).await.unwrap();
         db.query(
             "CREATE routine_groups:g SET name = 'Morning', frequency = 'daily', order_num = 0,
                  removed = false, created_at = time::now(), updated_at = time::now();

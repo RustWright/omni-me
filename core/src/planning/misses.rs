@@ -181,13 +181,10 @@ pub fn tally_line(counts: &[(String, usize)]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
-    use crate::config::ALL_FEATURES;
-    use crate::events::{
-        EventType, EventWriter, NewEvent, PlanningProjection, ProjectionRunner, SurrealEventStore,
-    };
+
+    use crate::events::{EventType, NewEvent, PlanningProjection};
 
     #[test]
     fn a_miss_is_off_by_15_minutes_and_a_quarter() {
@@ -218,11 +215,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_tally_counts_each_reason_in_the_range() {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PlanningProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d");
+        let (db, writer) = crate::testkit::writer(vec![Box::new(PlanningProjection)], "d").await;
         for (date, answers) in [
             (
                 "2027-01-04",

@@ -248,11 +248,10 @@ pub async fn timer(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
-    use crate::config::{ALL_FEATURES, ConfigKey, ConfigValue};
-    use crate::events::{NewEvent, PlanningProjection, ProjectionRunner, SurrealEventStore};
+    use crate::config::{ConfigKey, ConfigValue};
+    use crate::events::{NewEvent, PlanningProjection};
     use crate::planning::fit::Block;
 
     const TZ: Tz = chrono_tz::America::Toronto;
@@ -349,16 +348,8 @@ mod tests {
     }
 
     async fn harness() -> (Database, EventWriter, ResolvedConfig) {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PlanningProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(
-            store,
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
-            "phone",
-        );
+        let (db, writer) =
+            crate::testkit::writer(vec![Box::new(PlanningProjection)], "phone").await;
         let mut config = ResolvedConfig::default();
         config.global.insert(
             ConfigKey::AssistantCheckInTimezone,

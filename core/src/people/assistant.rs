@@ -232,13 +232,10 @@ pub async fn check_fact(db: &Database, args: &Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
-    use crate::config::ALL_FEATURES;
     use crate::events::{
         DocumentsProjection, EventType, EventWriter, NotesProjection, PeopleProjection,
-        ProjectionRunner, SurrealEventStore, TasksProjection,
+        TasksProjection,
     };
     use crate::people::{
         FactRecordedPayload, MentionAnswer, MentionAnsweredPayload, MentionRecordedPayload,
@@ -246,23 +243,14 @@ mod tests {
     };
 
     async fn harness() -> (Database, EventWriter) {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
         // Every table a citation can name, as on the agent.
-        let runner = ProjectionRunner::new(
-            db.clone(),
-            vec![
-                Box::new(PeopleProjection),
-                Box::new(NotesProjection),
-                Box::new(TasksProjection),
-                Box::new(DocumentsProjection),
-            ],
-        );
-        runner.init_all().await.unwrap();
-        (
-            db.clone(),
-            EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d"),
-        )
+        let projections: Vec<Box<dyn crate::events::Projection>> = vec![
+            Box::new(PeopleProjection),
+            Box::new(NotesProjection),
+            Box::new(TasksProjection),
+            Box::new(DocumentsProjection),
+        ];
+        crate::testkit::writer(projections, "d").await
     }
 
     async fn sarah(w: &EventWriter) {

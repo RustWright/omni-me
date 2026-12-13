@@ -171,11 +171,10 @@ pub fn line(o: &Outcome) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
-    use crate::config::ALL_FEATURES;
-    use crate::events::{EventWriter, PlanningProjection, ProjectionRunner, SurrealEventStore};
+
+    use crate::events::PlanningProjection;
 
     fn ids(s: &[&str]) -> Vec<String> {
         s.iter().map(|s| s.to_string()).collect()
@@ -218,11 +217,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_projection_keeps_one_row_per_week() {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PlanningProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d");
+        let (db, writer) = crate::testkit::writer(vec![Box::new(PlanningProjection)], "d").await;
         let day = |s: &str| s.parse::<NaiveDate>().unwrap();
         for (date, listed, acted) in [
             ("2027-01-10", ids(&["b"]), ids(&["a"])),

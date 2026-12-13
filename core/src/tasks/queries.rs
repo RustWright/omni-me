@@ -325,22 +325,12 @@ pub async fn poll_learn(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::ALL_FEATURES;
-    use crate::events::{NewEvent, ProjectionRunner, SurrealEventStore, TasksProjection};
+
+    use crate::events::{NewEvent, TasksProjection};
     use chrono::Utc;
-    use std::sync::Arc;
 
     async fn harness() -> (Database, EventWriter) {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(TasksProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(
-            store,
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
-            "server",
-        );
+        let (db, writer) = crate::testkit::writer(vec![Box::new(TasksProjection)], "server").await;
         (db, writer)
     }
 

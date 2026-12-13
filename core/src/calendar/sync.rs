@@ -349,14 +349,14 @@ pub async fn answers(db: &Database) -> Result<Answers, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use async_trait::async_trait;
 
     use super::super::test_support::*;
     use super::*;
-    use crate::config::ALL_FEATURES;
-    use crate::events::{PlanningProjection, ProjectionRunner, SurrealEventStore};
+
+    use crate::events::PlanningProjection;
 
     const TZ: Tz = Tz::UTC;
 
@@ -431,16 +431,8 @@ mod tests {
     }
 
     async fn harness() -> (Database, EventWriter) {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PlanningProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(
-            store,
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
-            "server",
-        );
+        let (db, writer) =
+            crate::testkit::writer(vec![Box::new(PlanningProjection)], "server").await;
         (db, writer)
     }
 

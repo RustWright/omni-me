@@ -252,24 +252,17 @@ pub async fn person(db: &Database, id: &str) -> Result<Option<Person>, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
-    use crate::config::ALL_FEATURES;
-    use crate::events::{
-        EventType, EventWriter, PeopleProjection, ProjectionRunner, SurrealEventStore,
-    };
+
+    use crate::events::{EventType, EventWriter, PeopleProjection};
     use crate::people::{
         MentionAnsweredPayload, MentionRecordedPayload, PersonAddedPayload, PersonMergeSetPayload,
         SourceKind, SourceRef, mention_id,
     };
 
     async fn harness() -> (Database, EventWriter) {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PeopleProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d");
+        let (db, writer) = crate::testkit::writer(vec![Box::new(PeopleProjection)], "d").await;
         (db, writer)
     }
 

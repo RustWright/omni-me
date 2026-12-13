@@ -716,19 +716,14 @@ async fn undo(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
-    use crate::config::{ALL_FEATURES, ConfigValue};
-    use crate::events::{PeopleProjection, ProjectionRunner, SurrealEventStore};
+    use crate::config::ConfigValue;
+    use crate::events::PeopleProjection;
     use crate::people::{MentionRecordedPayload, SourceKind, SourceRef, mention_id};
 
     async fn harness() -> (Database, EventWriter, ResolvedConfig) {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PeopleProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d");
+        let (db, writer) = crate::testkit::writer(vec![Box::new(PeopleProjection)], "d").await;
         let mut config = ResolvedConfig::default();
         config.global.insert(
             ConfigKey::AssistantCheckInTimezone,

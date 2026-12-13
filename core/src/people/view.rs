@@ -605,20 +605,15 @@ pub async fn undo(writer: &EventWriter, undo: &Undo) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
-    use crate::config::ALL_FEATURES;
-    use crate::events::{PeopleProjection, ProjectionRunner, SurrealEventStore};
+
+    use crate::events::PeopleProjection;
     use crate::people::{MentionRecordedPayload, PersonAddedPayload, SourceKind, SourceRef};
 
     #[tokio::test]
     async fn wrong_on_a_guess_leaves_an_undoable_line_naming_its_source() {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PeopleProjection)]);
-        runner.init_all().await.unwrap();
-        let w = EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d");
+        let (db, w) = crate::testkit::writer(vec![Box::new(PeopleProjection)], "d").await;
 
         let p = PersonAddedPayload {
             person_id: "rc".into(),
@@ -681,11 +676,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_accepted_fact_shows_the_day_it_was_accepted() {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PeopleProjection)]);
-        runner.init_all().await.unwrap();
-        let w = EventWriter::new(store, runner, ALL_FEATURES.iter().copied().collect(), "d");
+        let (db, w) = crate::testkit::writer(vec![Box::new(PeopleProjection)], "d").await;
         let p = PersonAddedPayload {
             person_id: "so".into(),
             name: "Sarah Okafor".into(),

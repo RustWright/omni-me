@@ -154,25 +154,16 @@ pub async fn set_travel(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
     use crate::calendar::test_support::{in_series, timed};
-    use crate::config::ALL_FEATURES;
-    use crate::events::{PlanningProjection, ProjectionRunner, SurrealEventStore};
+
+    use crate::events::PlanningProjection;
 
     #[tokio::test]
     async fn places_round_trip_and_home_moves() {
-        let db = crate::db::test_db().await;
-        let store = Arc::new(SurrealEventStore::new(db.clone()));
-        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(PlanningProjection)]);
-        runner.init_all().await.unwrap();
-        let writer = EventWriter::new(
-            store,
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
-            "server",
-        );
+        let (db, writer) =
+            crate::testkit::writer(vec![Box::new(PlanningProjection)], "server").await;
         let place = |name: &str, home: bool| Place {
             name: name.into(),
             matches: vec![],

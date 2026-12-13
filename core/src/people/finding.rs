@@ -896,15 +896,13 @@ pub async fn run(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
-    use crate::config::ALL_FEATURES;
-    use crate::events::{
-        NotesProjection, PeopleProjection, ProjectionRunner, SurrealEventStore, TasksProjection,
-    };
+
+    use crate::events::{NotesProjection, PeopleProjection, TasksProjection};
     use crate::people::PersonAddedPayload;
     use crate::people::records::Alias;
+    use crate::testkit::Scripted;
 
     fn person(id: &str, name: &str, aliases: &[&str], addresses: &[&str]) -> Person {
         Person {
@@ -1046,34 +1044,6 @@ mod tests {
         );
     }
 
-    struct Scripted(Value);
-
-    #[async_trait::async_trait]
-    impl LlmClient for Scripted {
-        fn model_name(&self) -> &str {
-            "scripted"
-        }
-        async fn complete(&self, _p: &str) -> Result<String, crate::llm::LlmError> {
-            unimplemented!()
-        }
-        async fn complete_json(&self, _p: &str, _s: &Value) -> Result<Value, crate::llm::LlmError> {
-            Ok(self.0.clone())
-        }
-        async fn complete_with_tools(
-            &self,
-            _p: &str,
-            _t: &[crate::llm::ToolDef],
-        ) -> Result<crate::llm::LlmResponse, crate::llm::LlmError> {
-            unimplemented!()
-        }
-        async fn chat(
-            &self,
-            _r: &crate::llm::ChatRequest,
-        ) -> Result<crate::llm::ChatResponse, crate::llm::LlmError> {
-            unimplemented!()
-        }
-    }
-
     #[derive(SurrealValue)]
     struct MentionOut {
         name: String,
@@ -1083,23 +1053,16 @@ mod tests {
 
     #[tokio::test]
     async fn journal_and_task_names_are_recorded_once_and_a_sole_match_is_guessed() {
-        let db = crate::db::test_db().await;
-        let runner = ProjectionRunner::new(
-            db.clone(),
+        let (db, writer) = crate::testkit::writer(
             vec![
                 Box::new(NotesProjection),
                 Box::new(TasksProjection),
                 Box::new(PeopleProjection),
             ],
-        );
-        runner.init_all().await.unwrap();
-        init_schema(&db).await.unwrap();
-        let writer = EventWriter::new(
-            Arc::new(SurrealEventStore::new(db.clone())),
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
             "server",
-        );
+        )
+        .await;
+        init_schema(&db).await.unwrap();
         let added = PersonAddedPayload {
             person_id: "bc".into(),
             name: "Robert Chen".into(),
@@ -1172,23 +1135,16 @@ mod tests {
     /// older mention still gets its pointer, only no question (review T15).
     #[tokio::test]
     async fn a_journal_entry_that_syncs_days_late_still_gets_its_mentions() {
-        let db = crate::db::test_db().await;
-        let runner = ProjectionRunner::new(
-            db.clone(),
+        let (db, writer) = crate::testkit::writer(
             vec![
                 Box::new(NotesProjection),
                 Box::new(TasksProjection),
                 Box::new(PeopleProjection),
             ],
-        );
-        runner.init_all().await.unwrap();
-        init_schema(&db).await.unwrap();
-        let writer = EventWriter::new(
-            Arc::new(SurrealEventStore::new(db.clone())),
-            runner,
-            ALL_FEATURES.iter().copied().collect(),
             "server",
-        );
+        )
+        .await;
+        init_schema(&db).await.unwrap();
         let added = PersonAddedPayload {
             person_id: "bc".into(),
             name: "Robert Chen".into(),

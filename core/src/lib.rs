@@ -59,3 +59,5 @@ pub mod statement;
 pub mod sync;
 pub mod tag_vocabulary;
 pub mod tasks;
+#[cfg(test)]
+pub(crate) mod testkit;
