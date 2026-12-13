@@ -55,6 +55,7 @@ pub enum ActionKind {
     PlanSet,
     GoalSet,
     BlockWhy,
+    CalendarAnswer,
     PersonFact,
 }
 
@@ -1350,6 +1351,37 @@ const BLOCK_WHY: ActionType = ActionType {
     trigger: Trigger::OnRequest,
 };
 
+/// His answer to a calendar question: whether an all-day series takes the day (ruling 111),
+/// where a series is held (126), or which of two clashing events he goes to (116).
+const CALENDAR_ANSWER: ActionType = ActionType {
+    name: crate::calendar::sync::CALENDAR_ANSWER,
+    kind: ActionKind::CalendarAnswer,
+    feature: Feature::Planning,
+    description: "Record the user's answer to one open calendar question, as they gave it.",
+    params: &[
+        ActionParam::text("kind", "Which question.", 10).one_of(&["takes_day", "place", "clash"]),
+        ActionParam::text(
+            "series",
+            "For takes_day and place: the series as listed.",
+            300,
+        )
+        .optional(),
+        ActionParam::text("takes_day", "For takes_day: yes or no.", 3)
+            .optional()
+            .one_of(&["yes", "no"]),
+        ActionParam::text("place", "For place: the place's name.", 80).optional(),
+        ActionParam::text("day", "For clash: the day, as YYYY-MM-DD.", 10).optional(),
+        ActionParam::text("a", "For clash: the first id listed.", 300).optional(),
+        ActionParam::text("b", "For clash: the second id listed.", 300).optional(),
+        ActionParam::text("going_to", "For clash: the id of the one they go to.", 300).optional(),
+    ],
+    produces: &[EventType::CalendarAnswered],
+    reversible: true,
+    reversibility: "A later answer to the same question replaces it; the log keeps both.",
+    autonomy: Autonomy::AlwaysAsk,
+    trigger: Trigger::OnRequest,
+};
+
 /// Rulings 102 and 128 (RULINGS.md): a fact about a person, confirmed by him, citing the line it
 /// rests on. Proposed only from the `person` verb, which a zero-retention seat alone holds (107).
 const PERSON_FACT: ActionType = ActionType {
@@ -1412,6 +1444,7 @@ pub const ALL_ACTIONS: &[ActionType] = &[
     PLAN_SET,
     GOAL_SET,
     BLOCK_WHY,
+    CALENDAR_ANSWER,
     PERSON_FACT,
 ];
 
@@ -2133,6 +2166,36 @@ pub fn build_events(
                 &payload,
             )
         }
+        ActionKind::CalendarAnswer => {
+            use crate::events::{CalendarAnswer, CalendarAnsweredPayload};
+            let need = |key: &str| text_arg(&args, key).ok_or(format!("the answer has no {key}"));
+            let answer = match need("kind")?.as_str() {
+                "takes_day" => CalendarAnswer::TakesDay {
+                    series: need("series")?,
+                    takes_day: need("takes_day")? == "yes",
+                },
+                "place" => CalendarAnswer::Place {
+                    series: need("series")?,
+                    place: need("place")?,
+                },
+                "clash" => {
+                    let (a, b, going_to) = (need("a")?, need("b")?, need("going_to")?);
+                    if going_to != a && going_to != b {
+                        return Err("going_to is one of the two ids".into());
+                    }
+                    CalendarAnswer::Clash {
+                        day: day_arg(&args, "day").ok_or("the clash names no day")?,
+                        a,
+                        b,
+                        going_to,
+                    }
+                }
+                other => return Err(format!("no calendar question of kind {other}")),
+            };
+            let payload = CalendarAnsweredPayload { answer };
+            let key = payload.answer.key();
+            task_event(EventType::CalendarAnswered, key, device_id, &payload)
+        }
         ActionKind::PersonFact => {
             use crate::people::{Citation, FactRecordedPayload, SourceKind, SourceRef, assistant};
             let person_id = text_arg(&args, "person_id").ok_or("the fact names no person")?;
@@ -2579,6 +2642,11 @@ mod tests {
             ActionKind::BlockWhy => json!({
                 "date": "2026-12-14",
                 "answers": ["09:00 estimate", "14:00 interruptions: two calls"],
+            }),
+            ActionKind::CalendarAnswer => json!({
+                "kind": "takes_day",
+                "series": "me@example.com/anniv",
+                "takes_day": "no",
             }),
             ActionKind::PersonFact => json!({
                 "person_id": "so",

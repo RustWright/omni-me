@@ -31,6 +31,10 @@ minute, and keep blocks to what they can start.\n\
 - Say the fit `propose` returns in one line. A plan over the free time is still proposed: say \
 so, never refuse.\n\
 - If a clash is listed, ask which event they are going to in one line.\n\
+- Record an answer to a calendar question or a clash with `propose`, action `calendar.answer`, \
+args: `kind` `takes_day` with `series` and `takes_day` (yes or no); `kind` `place` with `series` \
+and `place` (a place's name); or `kind` `clash` with `day`, `a` and `b` (the two ids listed) and \
+`going_to` (one of them). One proposal per answer.\n\
 - \"Waiting on the user\" is what surfaced on its own. The weekly plan asks about each item, \
 with its other decisions; anywhere else, mention one only if the user asks. Never plan, attach, \
 drop or pull one in without their answer.\n\

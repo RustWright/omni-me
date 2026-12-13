@@ -283,6 +283,9 @@ async fn note_read(db: &Database, writer: &EventWriter, source: &str, error: Opt
     }
 }
 
+/// The assistant action that records one of his answers.
+pub const CALENDAR_ANSWER: &str = "calendar.answer";
+
 /// Records one of his answers. Later answers to the same key replace earlier ones.
 pub async fn record_answer(writer: &EventWriter, answer: CalendarAnswer) -> Result<(), String> {
     let payload = CalendarAnsweredPayload { answer };

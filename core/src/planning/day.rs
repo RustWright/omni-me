@@ -7,7 +7,7 @@ use chrono_tz::Tz;
 
 use super::fit::{self, Block, DayWindow, FreeTime, Refusal};
 use super::places::{self, Places};
-use crate::calendar::day::{Answers, Day, read_day};
+use crate::calendar::day::{Answers, Ask, Day, read_day};
 use crate::calendar::{CalendarEvent, day_start, sync};
 use crate::config::{ConfigKey, ResolvedConfig, clock_time};
 use crate::db::Database;
@@ -300,9 +300,14 @@ impl DayContext {
         for clash in &day.clashes {
             if clash.going_to.is_none() {
                 out.push_str(&format!(
-                    "\nClash: \"{}\" and \"{}\" overlap and he has not said which he is going \
-                     to. Ask him in one line; travel assumes the earlier.",
-                    clash.earlier.title, clash.later.title
+                    "\nClash on {}: \"{}\" (id `{}`) and \"{}\" (id `{}`) overlap and he has \
+                     not said which he is going to. Ask him in one line; travel assumes the \
+                     earlier.",
+                    self.date,
+                    clash.earlier.title,
+                    clash.earlier.uid,
+                    clash.later.title,
+                    clash.later.uid
                 ));
             }
         }
@@ -332,12 +337,25 @@ impl DayContext {
             }
             out.push_str(&format!("\nFree in all: {} min.", free.free_min()));
         }
-        let asks = day.asks.len();
-        if asks > 0 {
-            out.push_str(&format!(
-                "\n{asks} calendar question(s) are still open; travel and the day's shape \
-                 assume the cautious answer until he gives one."
-            ));
+        if !day.asks.is_empty() {
+            out.push_str(
+                "\nCalendar questions still open; travel and the day's shape assume the \
+                 cautious answer until he gives one:",
+            );
+            for ask in &day.asks {
+                out.push_str(&match ask {
+                    Ask::TakesDay(e) => format!(
+                        "\n- Does \"{}\" take the whole day? (series `{}`)",
+                        e.title,
+                        e.series_key()
+                    ),
+                    Ask::Place(e) => format!(
+                        "\n- Where is \"{}\" held? (series `{}`)",
+                        e.title,
+                        e.series_key()
+                    ),
+                });
+            }
         }
         out
     }
