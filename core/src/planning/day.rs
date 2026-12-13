@@ -86,9 +86,11 @@ async fn routine_minutes(db: &Database, name: &str) -> u32 {
     }
 }
 
-/// The event types that count as him starting the day (ruling 114). A question counts only
-/// when he typed it: a scheduled one is the assistant's.
-const ACTIVITY_KINDS: &[&str] = &["journal_entry_created", "routine_item_completed"];
+/// The event types that count as him starting the day (ruling 114): any journal save, since
+/// an entry created before 04:00 makes every later line an update. A tick counts only when he
+/// made it (an inferred one comes from a line that already counts, stamped at the server's
+/// clock), and a question only when he typed it.
+const ACTIVITY_KINDS: &[&str] = &["journal_entry_created", "journal_entry_updated"];
 
 /// Activity before this local hour belongs to the night before: a 01:00 journal line is a late
 /// night, not an early start.
@@ -105,6 +107,7 @@ pub async fn first_activity(
             "SELECT <string> timestamp AS timestamp FROM events
              WHERE timestamp >= type::datetime($from) AND timestamp < type::datetime($to)
                AND (event_type IN $kinds
+                    OR (event_type = 'routine_item_completed' AND payload.inferred != true)
                     OR (event_type = 'assistant_question_asked' AND payload.scheduled != true))
              ORDER BY timestamp ASC LIMIT 1",
         )
@@ -388,5 +391,49 @@ mod tests {
         };
         let refusals = c.validate(&[block], at("2026-11-24T05:00:00Z"));
         assert_eq!(refusals, vec![(0, Refusal::OutsideWindow)]);
+    }
+
+    /// The review's case (L-W2): the entry is created at 00:40, so his morning lines are all
+    /// updates, and an inferred tick stamped by the server must not open the day before him.
+    #[tokio::test]
+    async fn a_morning_save_to_an_entry_made_overnight_opens_the_day() {
+        use crate::events::{EventStore, NewEvent, SurrealEventStore};
+        let db = crate::db::test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let day: NaiveDate = "2026-11-23".parse().unwrap();
+        // Toronto is UTC-5: 00:40 local is 05:40Z, 06:00 local 11:00Z, 09:30 local 14:30Z.
+        for (kind, when, payload) in [
+            (
+                "journal_entry_created",
+                "2026-11-23T05:40:00Z",
+                serde_json::json!({"raw_text": "late line"}),
+            ),
+            (
+                "routine_item_completed",
+                "2026-11-23T11:00:00Z",
+                serde_json::json!({"item_id": "i", "inferred": true}),
+            ),
+            (
+                "journal_entry_updated",
+                "2026-11-23T14:30:00Z",
+                serde_json::json!({"raw_text": "late line\nmorning"}),
+            ),
+        ] {
+            store
+                .append(NewEvent {
+                    id: None,
+                    event_type: kind.into(),
+                    aggregate_id: "2026-11-23".into(),
+                    timestamp: at(when),
+                    device_id: "phone".into(),
+                    payload,
+                })
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            first_activity(&db, day, TZ).await.unwrap(),
+            Some(at("2026-11-23T14:30:00Z"))
+        );
     }
 }

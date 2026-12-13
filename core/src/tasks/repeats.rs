@@ -50,6 +50,7 @@ impl Occurrence {
 /// Ids are derived from the series and the date, so a replay or a second run writes the same
 /// task rather than a duplicate.
 pub fn next_occurrences(all: &[Occurrence], today: NaiveDate) -> Vec<TaskCreatedPayload> {
+    let held: std::collections::BTreeSet<&str> = all.iter().map(|o| o.task_id.as_str()).collect();
     let mut latest: BTreeMap<&str, &Occurrence> = BTreeMap::new();
     for o in all {
         let Some(anchor) = o.anchor() else { continue };
@@ -66,7 +67,12 @@ pub fn next_occurrences(all: &[Occurrence], today: NaiveDate) -> Vec<TaskCreated
             if last.status == "todo" && anchor > today {
                 return None;
             }
-            let next = rule.next_after(anchor);
+            // An occurrence moved earlier in its period steps back onto its own date, and
+            // re-creating that id would undo the move: step past every id already held.
+            let mut next = rule.next_after(anchor);
+            while held.contains(format!("{series}-{}", next.format("%Y-%m-%d")).as_str()) {
+                next = rule.next_after(next);
+            }
             let next_text = next.format("%Y-%m-%d").to_string();
             let due = last.due_date.as_ref().map(|_| match &last.due_time {
                 Some(t) => format!("{next_text} {t}"),
@@ -183,6 +189,20 @@ mod tests {
         assert!(next_occurrences(&all, d("2026-12-15")).is_empty());
         let next = next_occurrences(&all, d("2026-12-31"));
         assert_eq!(next[0].task_id, "R1-2027-01-31");
+    }
+
+    /// The review's case (L-I2): rent due the 31st, moved to the 20th. Stepping from the 20th
+    /// lands on the 31st, its own id; the next is January's.
+    #[test]
+    fn an_occurrence_moved_earlier_is_not_created_again() {
+        let all = [
+            rent("R1", None, "2026-11-30", "done"),
+            rent("R1-2026-12-31", Some("R1"), "2026-12-20", "todo"),
+        ];
+        let next = next_occurrences(&all, d("2026-12-20"));
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].task_id, "R1-2027-01-31");
+        assert_eq!(next[0].due.as_deref(), Some("2027-01-31"));
     }
 
     #[test]
