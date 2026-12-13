@@ -200,7 +200,7 @@ pub fn quiet_until(now: DateTime<Utc>, tz: Tz, start: u32, end: u32) -> Option<D
 }
 
 /// The end of the current quiet window under `config`.
-fn hold_until(config: &ResolvedConfig, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+pub(crate) fn hold_until(config: &ResolvedConfig, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let start = config.int_of(ConfigKey::NotifyQuietStart).clamp(0, 23) as u32;
     let end = config.int_of(ConfigKey::NotifyQuietEnd).clamp(0, 23) as u32;
     quiet_until(now, config.user_zone(), start, end)

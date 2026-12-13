@@ -421,8 +421,7 @@ async fn propose(db: &Database, config: &ResolvedConfig, args: &Value) -> Value 
     if action.name == "transaction.record"
         && let Some(entry) = validated.get("entry").and_then(Value::as_str)
     {
-        match super::ledger_grounding::check_record(db, entry, super::session::today(config)).await
-        {
+        match super::ledger_grounding::check_record(db, entry, config.today()).await {
             Ok(w) => warning = w,
             Err(refusal) => return refusal,
         }
@@ -450,7 +449,7 @@ async fn propose(db: &Database, config: &ResolvedConfig, args: &Value) -> Value 
     if action.name == "transaction.update"
         && let Some(date) = validated.get("date").and_then(Value::as_str)
         && let Ok(date) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-        && let Some(why) = crate::future_dated::refusal(date, super::session::today(config))
+        && let Some(why) = crate::future_dated::refusal(date, config.today())
     {
         return json!({ "error": why });
     }

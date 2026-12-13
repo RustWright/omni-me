@@ -969,6 +969,13 @@ impl ResolvedConfig {
             .unwrap_or(chrono_tz::Tz::UTC)
     }
 
+    /// Today in [`Self::user_zone`].
+    pub fn today(&self) -> chrono::NaiveDate {
+        chrono::Utc::now()
+            .with_timezone(&self.user_zone())
+            .date_naive()
+    }
+
     /// The effective value of a text key, with the same fall-back reasoning as
     /// [`ResolvedConfig::bool_of`].
     pub fn text_of(&self, key: ConfigKey) -> String {

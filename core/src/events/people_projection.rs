@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use serde::de::DeserializeOwned;
 use surrealdb::types::SurrealValue;
 
 use crate::db::Database;
@@ -135,7 +134,7 @@ impl Projection for PeopleProjection {
         let ts = event.timestamp.to_rfc3339();
         match event.event_type.as_str() {
             "person_added" => {
-                let Some(p) = payload::<PersonAddedPayload>(event) else {
+                let Some(p) = event.payload_as::<PersonAddedPayload>("people") else {
                     return Ok(());
                 };
                 // An edit that folded before this create left its value on its stamp, and the
@@ -171,7 +170,7 @@ impl Projection for PeopleProjection {
                     .check()?;
             }
             "person_updated" => {
-                let Some(p) = payload::<PersonUpdatedPayload>(event) else {
+                let Some(p) = event.payload_as::<PersonUpdatedPayload>("people") else {
                     return Ok(());
                 };
                 let mut statements = Vec::new();
@@ -191,7 +190,7 @@ impl Projection for PeopleProjection {
                     .check()?;
             }
             "mention_recorded" => {
-                let Some(p) = payload::<MentionRecordedPayload>(event) else {
+                let Some(p) = event.payload_as::<MentionRecordedPayload>("people") else {
                     return Ok(());
                 };
                 db.query(
@@ -210,7 +209,7 @@ impl Projection for PeopleProjection {
                 .check()?;
             }
             "mention_answered" => {
-                let Some(p) = payload::<MentionAnsweredPayload>(event) else {
+                let Some(p) = event.payload_as::<MentionAnsweredPayload>("people") else {
                     return Ok(());
                 };
                 // His answers settle among themselves by edit time and always beat a guess. A
@@ -247,7 +246,7 @@ impl Projection for PeopleProjection {
                 lww::stamp(db, "people_answers", &stamp, &key).await?;
             }
             "mention_excluded" => {
-                let Some(p) = payload::<MentionExcludedPayload>(event) else {
+                let Some(p) = event.payload_as::<MentionExcludedPayload>("people") else {
                     return Ok(());
                 };
                 // A toggle: exclude and include share one stamp, and the later one stands.
@@ -269,7 +268,7 @@ impl Projection for PeopleProjection {
                     .check()?;
             }
             "address_confirmed" => {
-                let Some(p) = payload::<AddressConfirmedPayload>(event) else {
+                let Some(p) = event.payload_as::<AddressConfirmedPayload>("people") else {
                     return Ok(());
                 };
                 // A toggle, as exclusions are.
@@ -292,7 +291,7 @@ impl Projection for PeopleProjection {
                     .check()?;
             }
             "fact_recorded" => {
-                let Some(p) = payload::<FactRecordedPayload>(event) else {
+                let Some(p) = event.payload_as::<FactRecordedPayload>("people") else {
                     return Ok(());
                 };
                 let body =
@@ -317,7 +316,7 @@ impl Projection for PeopleProjection {
                     .check()?;
             }
             "fact_retracted" => {
-                let Some(p) = payload::<FactRetractedPayload>(event) else {
+                let Some(p) = event.payload_as::<FactRetractedPayload>("people") else {
                     return Ok(());
                 };
                 db.query(lww::transaction(&[
@@ -330,7 +329,7 @@ impl Projection for PeopleProjection {
                 .check()?;
             }
             "person_merge_set" => {
-                let Some(p) = payload::<PersonMergeSetPayload>(event) else {
+                let Some(p) = event.payload_as::<PersonMergeSetPayload>("people") else {
                     return Ok(());
                 };
                 let sql = lww::transaction(&[carry("s_merged_into", "merged_into", "$into")]);
@@ -371,17 +370,5 @@ pub(crate) fn source_kind(kind: SourceKind) -> &'static str {
         SourceKind::Journal => "journal",
         SourceKind::Task => "task",
         SourceKind::Email => "email",
-    }
-}
-
-/// A payload this build cannot read is skipped with a warning, never fatal.
-fn payload<T: DeserializeOwned>(event: &Event) -> Option<T> {
-    match serde_json::from_value(event.payload.clone()) {
-        Ok(p) => Some(p),
-        Err(e) => {
-            tracing::warn!(event_id = %event.id, kind = %event.event_type, error = %e,
-                "skipping a people event this build cannot read");
-            None
-        }
     }
 }

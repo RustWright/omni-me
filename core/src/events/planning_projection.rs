@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use serde::de::DeserializeOwned;
 use surrealdb::types::SurrealValue;
 
 use crate::calendar::{CalendarEvent, EventTime};
@@ -152,11 +151,11 @@ impl Projection for PlanningProjection {
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
         match event.event_type.as_str() {
-            "calendar_changed" => match payload::<CalendarChangedPayload>(event) {
+            "calendar_changed" => match event.payload_as::<CalendarChangedPayload>("planning") {
                 Some(p) => on_changed(&p, event, db).await,
                 None => Ok(()),
             },
-            "calendar_answered" => match payload::<CalendarAnsweredPayload>(event) {
+            "calendar_answered" => match event.payload_as::<CalendarAnsweredPayload>("planning") {
                 Some(p) => {
                     let body = serde_json::to_string(&p.answer)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
@@ -177,7 +176,7 @@ impl Projection for PlanningProjection {
                 }
                 None => Ok(()),
             },
-            "calendar_read" => match payload::<CalendarReadPayload>(event) {
+            "calendar_read" => match event.payload_as::<CalendarReadPayload>("planning") {
                 Some(p) => {
                     put(
                         db,
@@ -197,7 +196,7 @@ impl Projection for PlanningProjection {
                 }
                 None => Ok(()),
             },
-            "place_set" => match payload::<PlaceSetPayload>(event) {
+            "place_set" => match event.payload_as::<PlaceSetPayload>("planning") {
                 Some(p) => {
                     let body = serde_json::to_string(&p)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
@@ -239,7 +238,7 @@ impl Projection for PlanningProjection {
                 }
                 None => Ok(()),
             },
-            "travel_time_set" => match payload::<TravelTimeSetPayload>(event) {
+            "travel_time_set" => match event.payload_as::<TravelTimeSetPayload>("planning") {
                 Some(p) => {
                     let (a, b) = crate::planning::places::pair(&p.a, &p.b);
                     put(
@@ -258,7 +257,7 @@ impl Projection for PlanningProjection {
                 }
                 None => Ok(()),
             },
-            "day_plan_accepted" => match payload::<DayPlanAcceptedPayload>(event) {
+            "day_plan_accepted" => match event.payload_as::<DayPlanAcceptedPayload>("planning") {
                 Some(p) => {
                     let body = serde_json::to_string(&p)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
@@ -277,7 +276,7 @@ impl Projection for PlanningProjection {
                 }
                 None => Ok(()),
             },
-            "month_goals_set" => match payload::<MonthGoalsSetPayload>(event) {
+            "month_goals_set" => match event.payload_as::<MonthGoalsSetPayload>("planning") {
                 Some(p) => {
                     let body = serde_json::to_string(&p)
                         .map_err(|e| EventError::Validation(e.to_string()))?;
@@ -296,7 +295,7 @@ impl Projection for PlanningProjection {
                 }
                 None => Ok(()),
             },
-            "hub_trial_week" => match payload::<HubTrialWeekPayload>(event) {
+            "hub_trial_week" => match event.payload_as::<HubTrialWeekPayload>("planning") {
                 Some(p) => {
                     put(
                         db,
@@ -310,7 +309,8 @@ impl Projection for PlanningProjection {
                 }
                 None => Ok(()),
             },
-            "block_reasons_given" => match payload::<BlockReasonsGivenPayload>(event) {
+            "block_reasons_given" => match event.payload_as::<BlockReasonsGivenPayload>("planning")
+            {
                 Some(p) => {
                     for a in p.answers {
                         put(
@@ -333,7 +333,10 @@ impl Projection for PlanningProjection {
                 None => Ok(()),
             },
             kind @ ("block_timer_started" | "block_timer_paused" | "block_timer_stopped") => {
-                match (payload::<BlockTimerPayload>(event), TimerStep::of(kind)) {
+                match (
+                    event.payload_as::<BlockTimerPayload>("planning"),
+                    TimerStep::of(kind),
+                ) {
                     (Some(p), Some(step)) => on_block_timer(step, &p, event, db).await,
                     _ => Ok(()),
                 }
@@ -534,17 +537,4 @@ async fn upsert(source: &str, e: &CalendarEvent, db: &Database) -> Result<(), Ev
     .await?
     .check()?;
     Ok(())
-}
-
-/// A payload this build cannot read is skipped with a warning, never fatal: a newer build's
-/// event must not stop every later one from applying.
-fn payload<T: DeserializeOwned>(event: &Event) -> Option<T> {
-    match serde_json::from_value(event.payload.clone()) {
-        Ok(p) => Some(p),
-        Err(e) => {
-            tracing::warn!(event_id = %event.id, kind = %event.event_type, error = %e,
-                "skipping a calendar event this build cannot read");
-            None
-        }
-    }
 }

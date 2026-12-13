@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use serde::de::DeserializeOwned;
 use surrealdb::types::SurrealValue;
 
 use crate::db::Database;
@@ -169,29 +168,29 @@ impl Projection for TasksProjection {
 
     async fn apply(&self, event: &Event, db: &Database) -> Result<(), EventError> {
         match event.event_type.as_str() {
-            "task_created" => match payload::<TaskCreatedPayload>(event) {
+            "task_created" => match event.payload_as::<TaskCreatedPayload>("task") {
                 Some(p) => on_created(&p, event, db).await,
                 None => Ok(()),
             },
-            "task_modified" => match payload::<TaskModifiedPayload>(event) {
+            "task_modified" => match event.payload_as::<TaskModifiedPayload>("task") {
                 Some(p) => on_modified(&p, event, db).await,
                 None => Ok(()),
             },
-            "task_status_set" => match payload::<TaskStatusSetPayload>(event) {
+            "task_status_set" => match event.payload_as::<TaskStatusSetPayload>("task") {
                 Some(p) => on_status(&p, event, db).await,
                 None => Ok(()),
             },
             kind @ ("task_timer_started" | "task_timer_paused" | "task_timer_stopped") => {
-                match payload::<TaskTimerPayload>(event) {
+                match event.payload_as::<TaskTimerPayload>("task") {
                     Some(p) => on_timer(kind, &p.task_id, event, db).await,
                     None => Ok(()),
                 }
             }
-            "task_project_created" => match payload::<TaskProjectCreatedPayload>(event) {
+            "task_project_created" => match event.payload_as::<TaskProjectCreatedPayload>("task") {
                 Some(p) => on_project_created(&p, event, db).await,
                 None => Ok(()),
             },
-            "task_project_closed" => match payload::<TaskProjectClosedPayload>(event) {
+            "task_project_closed" => match event.payload_as::<TaskProjectClosedPayload>("task") {
                 Some(p) => {
                     // Created if missing, so the create arriving later lands already closed.
                     db.query(lww::transaction(&[
@@ -208,28 +207,17 @@ impl Projection for TasksProjection {
                 }
                 None => Ok(()),
             },
-            "hub_index_received" => match payload::<HubIndexReceivedPayload>(event) {
+            "hub_index_received" => match event.payload_as::<HubIndexReceivedPayload>("task") {
                 Some(p) => on_hub_index(&p, event, db).await,
                 None => Ok(()),
             },
-            "deadline_feed_received" => match payload::<DeadlineFeedReceivedPayload>(event) {
-                Some(p) => on_deadline_feed(&p, event, db).await,
-                None => Ok(()),
-            },
+            "deadline_feed_received" => {
+                match event.payload_as::<DeadlineFeedReceivedPayload>("task") {
+                    Some(p) => on_deadline_feed(&p, event, db).await,
+                    None => Ok(()),
+                }
+            }
             _ => Ok(()),
-        }
-    }
-}
-
-/// A payload this build cannot read is skipped with a warning, never fatal: a newer build's
-/// event must not stop every later one from applying.
-fn payload<T: DeserializeOwned>(event: &Event) -> Option<T> {
-    match serde_json::from_value(event.payload.clone()) {
-        Ok(p) => Some(p),
-        Err(e) => {
-            tracing::warn!(event_id = %event.id, kind = %event.event_type, error = %e,
-                "skipping a task event this build cannot read");
-            None
         }
     }
 }
@@ -309,17 +297,17 @@ async fn on_created(
     for later in super::store::EventStore::get_by_aggregate(&store, &event.aggregate_id).await? {
         match later.event_type.as_str() {
             "task_modified" => {
-                if let Some(m) = payload::<TaskModifiedPayload>(&later) {
+                if let Some(m) = later.payload_as::<TaskModifiedPayload>("task") {
                     on_modified(&m, &later, db).await?;
                 }
             }
             "task_status_set" => {
-                if let Some(s) = payload::<TaskStatusSetPayload>(&later) {
+                if let Some(s) = later.payload_as::<TaskStatusSetPayload>("task") {
                     on_status(&s, &later, db).await?;
                 }
             }
             kind @ ("task_timer_started" | "task_timer_paused" | "task_timer_stopped") => {
-                if let Some(t) = payload::<TaskTimerPayload>(&later) {
+                if let Some(t) = later.payload_as::<TaskTimerPayload>("task") {
                     on_timer(kind, &t.task_id, &later, db).await?;
                 }
             }

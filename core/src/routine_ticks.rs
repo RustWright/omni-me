@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use chrono_tz::Tz;
 use serde_json::{Value, json};
 use surrealdb::types::SurrealValue;
@@ -156,14 +156,14 @@ impl TicksJob {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
             loop {
                 tick.tick().await;
-                let tz = match crate::events::load_shared(&self.db).await {
-                    Ok(c) => crate::assistant::scheduled::user_timezone(&c),
+                let config = match crate::events::load_shared(&self.db).await {
+                    Ok(c) => c,
                     Err(e) => {
                         tracing::warn!(error = %e, "journal ticks: no config; skipped");
                         continue;
                     }
                 };
-                let today = Utc::now().with_timezone(&tz).date_naive();
+                let (tz, today) = (config.user_zone(), config.today());
                 let dates = [today - chrono::Duration::days(1), today];
                 match run(&self.db, &self.writer, self.llm.as_ref(), &dates, tz).await {
                     Ok(r) if r.lines_read == 0 => {}

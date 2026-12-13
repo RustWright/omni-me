@@ -17,16 +17,9 @@ use crate::db::Database;
 use crate::llm::chat::{ChatMessage, ChatRequest, Usage};
 use crate::llm::{LlmClient, LlmError};
 
-/// Today in the user's zone: the date the prompt states.
-pub fn today(config: &ResolvedConfig) -> chrono::NaiveDate {
-    chrono::Utc::now()
-        .with_timezone(&config.user_zone())
-        .date_naive()
-}
-
-/// [`today`] as YYYY-MM-DD.
+/// Today in the user's zone as YYYY-MM-DD: the date the prompt states.
 pub fn today_iso(config: &ResolvedConfig) -> String {
-    today(config).to_string()
+    config.today().to_string()
 }
 
 /// The date, so "today" means today. Without it the model guessed from its
@@ -559,7 +552,7 @@ impl<'a> Session<'a> {
                 );
                 let repeated = seen.contains(&signature);
                 let refusal = (!repeated && self.records_a_belief(&call.name, &call.arguments))
-                    .then(|| recency::belief_needs_a_recent_look(&trace, today(self.config)))
+                    .then(|| recency::belief_needs_a_recent_look(&trace, self.config.today()))
                     .flatten()
                     // A lookup on the last turn was not offered; running it spent
                     // the turn and ended the run in silence (bench, 2026-10-11).

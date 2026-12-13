@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 use super::day::DayContext;
 use super::plan::{self, PlanStatus};
 use crate::assistant::{inbox, scheduled};
-use crate::config::{ConfigKey, Feature, ResolvedConfig};
+use crate::config::{Feature, ResolvedConfig};
 use crate::db::Database;
 use crate::events::{EventWriter, ProposalDecision};
-use crate::jobs::alerts::quiet_until;
+use crate::jobs::alerts::hold_until;
 use crate::notify::{Notification, Notifier, Priority};
 
 /// The scheduled prompt's name. Never rename it: its history is how a day's run is found.
@@ -27,13 +27,7 @@ pub const PROMPT: &str = "Draft my plan for today.";
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn quiet(config: &ResolvedConfig, now: DateTime<Utc>) -> bool {
-    quiet_until(
-        now,
-        config.user_zone(),
-        config.int_of(ConfigKey::NotifyQuietStart) as u32,
-        config.int_of(ConfigKey::NotifyQuietEnd) as u32,
-    )
-    .is_some()
+    hold_until(config, now).is_some()
 }
 
 /// The day the morning plan should be drafted for now, or `None`. Due once a day, at his first

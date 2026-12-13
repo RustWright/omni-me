@@ -1,6 +1,6 @@
 //! Writing people events and reading people back, merges followed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use surrealdb::types::SurrealValue;
@@ -43,6 +43,37 @@ fn canonical(rows: &HashMap<String, PersonRow>, id: &str) -> String {
 
 pub async fn resolve(db: &Database, id: &str) -> Result<String, String> {
     Ok(canonical(&person_rows(db).await?, id))
+}
+
+/// Folds merges: every id a person was ever written under, to who they are now.
+pub fn resolver(people: &[Person]) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for p in people {
+        map.insert(p.id.clone(), p.id.clone());
+        for m in &p.merged {
+            map.insert(m.clone(), p.id.clone());
+        }
+    }
+    map
+}
+
+#[derive(SurrealValue)]
+struct ExclusionRow {
+    mention_id: String,
+    person_id: String,
+}
+
+/// Every (mention, person) pair he has said is not a match.
+pub async fn exclusions(db: &Database) -> Result<HashSet<(String, String)>, String> {
+    let mut resp = db
+        .query("SELECT mention_id, person_id FROM people_exclusions")
+        .await
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<ExclusionRow> = resp.take(0).map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.mention_id, r.person_id))
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

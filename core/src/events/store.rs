@@ -47,6 +47,22 @@ pub struct Event {
     pub received_at: Option<DateTime<Utc>>,
 }
 
+impl Event {
+    /// The payload as `T`, or `None` with a warning naming `what` kind of event this build
+    /// cannot read. A projection skips such an event: a newer build's event must not stop every
+    /// later one from applying.
+    pub fn payload_as<T: serde::de::DeserializeOwned>(&self, what: &str) -> Option<T> {
+        match serde_json::from_value(self.payload.clone()) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                tracing::warn!(event_id = %self.id, kind = %self.event_type, error = %e,
+                    "skipping a {what} event this build cannot read");
+                None
+            }
+        }
+    }
+}
+
 /// An event to be appended — supply an ID to preserve it, or leave as None to auto-generate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewEvent {

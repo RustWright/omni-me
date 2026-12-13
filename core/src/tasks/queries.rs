@@ -1,6 +1,6 @@
 //! Task reads and the hub intake, shared by the server routes and the tests.
 
-use chrono::{Duration, NaiveDate, Utc};
+use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use surrealdb::types::SurrealValue;
 
@@ -312,9 +312,12 @@ pub async fn poll_learn(
     let config = crate::events::load_shared(db)
         .await
         .map_err(|e| e.to_string())?;
-    let tz = crate::assistant::scheduled::user_timezone(&config);
-    let today = Utc::now().with_timezone(&tz).date_naive();
-    let feed = parse_feed(&text, tz, today - Duration::days(DEADLINE_LOOKBACK_DAYS));
+    let today = config.today();
+    let feed = parse_feed(
+        &text,
+        config.user_zone(),
+        today - Duration::days(DEADLINE_LOOKBACK_DAYS),
+    );
     let (recorded, moved) = ingest_deadlines(db, writer, &feed).await?;
     Ok((feed, recorded, moved))
 }
@@ -324,6 +327,7 @@ mod tests {
     use super::*;
     use crate::config::ALL_FEATURES;
     use crate::events::{NewEvent, ProjectionRunner, SurrealEventStore, TasksProjection};
+    use chrono::Utc;
     use std::sync::Arc;
 
     async fn harness() -> (Database, EventWriter) {

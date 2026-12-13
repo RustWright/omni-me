@@ -847,8 +847,7 @@ impl MentionsJob {
                 if !config.enabled(crate::config::Feature::People) {
                     continue;
                 }
-                let tz = crate::assistant::scheduled::user_timezone(&config);
-                let today = Utc::now().with_timezone(&tz).date_naive();
+                let (tz, today) = (config.user_zone(), config.today());
                 let mail = Mailbox {
                     blob_dir: &self.blob_dir,
                     own_addresses: &self.own_addresses,

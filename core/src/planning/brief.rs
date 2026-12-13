@@ -202,7 +202,7 @@ async fn waiting_lines(db: &Database, config: &ResolvedConfig, today: NaiveDate)
 /// what was set without searching.
 async fn goal_lines(db: &Database, today: NaiveDate) -> String {
     let this = goals::month_of(today);
-    let last = goals::month_of(today.with_day(1).unwrap_or(today) - Duration::days(1));
+    let last = goals::month_of(super::last_month_end(today));
     let mut out = String::new();
     // Named, not just dated: given "2026-10" then "2026-11", a model read them as last month and
     // this month one month late and asked about December.
@@ -265,7 +265,7 @@ async fn week_ahead(
 /// The last seven days' accepted plans, with any time a block's timer recorded, so the weekly
 /// plan can say how the week went without searching for it.
 async fn past_week(db: &Database, tz: chrono_tz::Tz, today: NaiveDate) -> String {
-    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
+    let hm = |t| super::hm(t, tz);
     let mut out = String::from("\n\n### The last 7 days' plans");
     for back in (1..=7).rev() {
         let date = today - Duration::days(back);
@@ -303,7 +303,7 @@ async fn past_week(db: &Database, tz: chrono_tz::Tz, today: NaiveDate) -> String
 /// Today's blocks that missed their time, for the evening shutdown to ask about, and the reasons
 /// given over the last 7 days and last month, for the weekly plan and the monthly review.
 async fn miss_lines(db: &Database, tz: chrono_tz::Tz, today: NaiveDate) -> String {
-    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
+    let hm = |t| super::hm(t, tz);
     let mut out = String::new();
     match misses::misses(db, today, tz).await {
         Ok(m) if !m.is_empty() => {
@@ -325,7 +325,7 @@ async fn miss_lines(db: &Database, tz: chrono_tz::Tz, today: NaiveDate) -> Strin
         Ok(_) => {}
         Err(e) => tracing::warn!(error = %e, "could not read today's missed blocks"),
     }
-    let last_month_end = today.with_day(1).unwrap_or(today) - Duration::days(1);
+    let last_month_end = super::last_month_end(today);
     let last_month_start = last_month_end.with_day(1).unwrap_or(last_month_end);
     let mut tallies = Vec::new();
     for (label, from, to) in [
@@ -353,7 +353,7 @@ async fn miss_lines(db: &Database, tz: chrono_tz::Tz, today: NaiveDate) -> Strin
 }
 
 fn accepted_lines(p: &plan::AcceptedPlan, tz: chrono_tz::Tz) -> String {
-    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
+    let hm = |t| super::hm(t, tz);
     let mut out = String::from("\nThe plan already accepted for this day:");
     for b in &p.blocks {
         out.push_str(&format!("\n- {}-{} {}", hm(b.start), hm(b.end), b.title));

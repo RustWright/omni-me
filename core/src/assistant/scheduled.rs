@@ -86,15 +86,6 @@ pub fn prompts(config: &ResolvedConfig) -> Vec<ScheduledPrompt> {
     vec![check_in(config)]
 }
 
-/// The user's zone. Validated on write; an unparseable value from an older build falls back to
-/// UTC, the behaviour before the key existed.
-pub fn user_timezone(config: &ResolvedConfig) -> Tz {
-    config
-        .text_of(ConfigKey::AssistantCheckInTimezone)
-        .parse()
-        .unwrap_or(Tz::UTC)
-}
-
 /// The check-in is Ambient: ruling 53 (RULINGS.md).
 pub fn check_in(config: &ResolvedConfig) -> ScheduledPrompt {
     ScheduledPrompt {
@@ -106,7 +97,7 @@ pub fn check_in(config: &ResolvedConfig) -> ScheduledPrompt {
         hour: config
             .int_of(ConfigKey::AssistantCheckInHour)
             .clamp(MIN_HOUR, MAX_HOUR) as u32,
-        timezone: user_timezone(config),
+        timezone: config.user_zone(),
         tier: Tier::Ambient,
         keep_days: KEEP_CHECK_INS_DAYS,
     }

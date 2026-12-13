@@ -215,10 +215,7 @@ fn base_env() -> Vec<(String, String)> {
 }
 
 fn is_blob_name(name: &str) -> bool {
-    name.len() == 64
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    crate::blob::validate_hash(name).is_ok()
 }
 
 /// The hashes among `candidates` that left on purpose: every document holding them was purged

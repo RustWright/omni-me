@@ -251,7 +251,7 @@ impl DayContext {
     /// so the model never adds minutes itself.
     pub fn describe(&self, now: DateTime<Utc>) -> String {
         let tz = self.shape.tz;
-        let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
+        let hm = |t| super::hm(t, tz);
         let mut out = format!("\n\n### {}", self.date.format("%A %Y-%m-%d"));
         let Some(free) = self.free_time(now) else {
             out.push_str("\nNothing is left of this day to plan.");

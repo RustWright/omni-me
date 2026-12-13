@@ -80,7 +80,7 @@ pub async fn sync_once(
     let config = crate::events::load_shared(db)
         .await
         .map_err(|e| e.to_string())?;
-    let tz = crate::assistant::scheduled::user_timezone(&config);
+    let tz = config.user_zone();
     let window = Window::around(now, tz);
     let fetched = source.fetch(&window).await;
     note_read(db, writer, source.name(), fetched.as_ref().err()).await;

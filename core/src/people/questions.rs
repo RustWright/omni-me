@@ -207,36 +207,6 @@ async fn silenced(
     Ok(addresses.into_iter().collect())
 }
 
-#[derive(SurrealValue)]
-struct ExclusionRow {
-    mention_id: String,
-    person_id: String,
-}
-
-async fn exclusions(db: &Database) -> Result<HashSet<(String, String)>, String> {
-    let mut resp = db
-        .query("SELECT mention_id, person_id FROM people_exclusions")
-        .await
-        .map_err(|e| e.to_string())?;
-    let rows: Vec<ExclusionRow> = resp.take(0).map_err(|e| e.to_string())?;
-    Ok(rows
-        .into_iter()
-        .map(|r| (r.mention_id, r.person_id))
-        .collect())
-}
-
-/// Folds merges: every id a person was ever written under, to who they are now.
-fn resolver(people: &[Person]) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    for p in people {
-        map.insert(p.id.clone(), p.id.clone());
-        for m in &p.merged {
-            map.insert(m.clone(), p.id.clone());
-        }
-    }
-    map
-}
-
 /// The people a mention could be. Its own answer never adds one, so a row keeps its card after
 /// he answers it: the person "new person" made, and an alias only this mention taught, are left
 /// out.
@@ -337,10 +307,10 @@ pub async fn questions(
 ) -> Result<Questions, String> {
     let (today, days) = asked_days(config, now);
     let people = records::everyone(db).await?;
-    let resolve = resolver(&people);
+    let resolve = records::resolver(&people);
     let answers = answers(db).await?;
     let silenced = silenced(db, &answers).await?;
-    let excluded = exclusions(db).await?;
+    let excluded = records::exclusions(db).await?;
     let owners: HashMap<String, String> = people
         .iter()
         .flat_map(|p| p.addresses.iter().map(|a| (a.clone(), p.id.clone())))
@@ -725,7 +695,7 @@ async fn undo(
         .await
         .map_err(|e| e.to_string())?;
     let siblings: Vec<String> = resp.take(0).map_err(|e| e.to_string())?;
-    let resolve = resolver(&people);
+    let resolve = records::resolver(&people);
     let still_named = siblings.iter().filter(|s| !targets.contains(s)).any(|s| {
         all.get(s).is_some_and(|(a, guessed)| {
             !guessed && a.person().and_then(|p| resolve.get(p)) == Some(&person)

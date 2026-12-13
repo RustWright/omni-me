@@ -104,7 +104,7 @@ pub async fn week_event(
     if decided || !config.bool_of(ConfigKey::PlanningHubSurfacing) {
         return Ok(None);
     }
-    let today = Utc::now().with_timezone(&config.user_zone()).date_naive();
+    let today = config.today();
     let recorded = weeks(db).await?;
     if recorded.iter().any(|w| w.week == today) {
         return Ok(None);

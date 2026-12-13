@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use surrealdb::types::SurrealValue;
 
 use super::RepeatRule;
@@ -150,9 +150,7 @@ impl RepeatsJob {
 
 /// The user's today, in the zone the check-in records. UTC when none is set.
 pub async fn today(db: &Database) -> Result<NaiveDate, EventError> {
-    let config = crate::events::load_shared(db).await?;
-    let tz = crate::assistant::scheduled::user_timezone(&config);
-    Ok(Utc::now().with_timezone(&tz).date_naive())
+    Ok(crate::events::load_shared(db).await?.today())
 }
 
 #[cfg(test)]

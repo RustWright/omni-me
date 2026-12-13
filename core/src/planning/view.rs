@@ -11,7 +11,7 @@ use super::day::{DayContext, NIGHT_ENDS_HOUR};
 use super::fit::{self, Block, FreeTime};
 use super::goals;
 use super::plan::{self, PlanProposal, PlanStatus, UntimedItem};
-use super::reminders;
+use super::{hm, reminders};
 use crate::calendar::day_start;
 use crate::config::ResolvedConfig;
 use crate::db::Database;
@@ -225,10 +225,6 @@ pub fn duration(min: i64) -> String {
         (h, 0) => format!("{h} h"),
         (h, m) => format!("{h} h {m:02}"),
     }
-}
-
-fn hm(t: DateTime<Utc>, tz: Tz) -> String {
-    t.with_timezone(&tz).format("%H:%M").to_string()
 }
 
 /// The card's line for a calendar that has stopped refreshing: the time alone on the plan's

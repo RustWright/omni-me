@@ -233,14 +233,7 @@ fn about(p: &Person) -> Option<String> {
 }
 
 async fn resolver(db: &Database) -> Result<impl Fn(&str) -> String, String> {
-    let everyone = records::everyone(db).await?;
-    let mut map: HashMap<String, String> = HashMap::new();
-    for p in &everyone {
-        map.insert(p.id.clone(), p.id.clone());
-        for m in &p.merged {
-            map.insert(m.clone(), p.id.clone());
-        }
-    }
+    let map = records::resolver(&records::everyone(db).await?);
     Ok(move |id: &str| map.get(id).cloned().unwrap_or_else(|| id.to_string()))
 }
 
@@ -334,12 +327,6 @@ pub async fn list(db: &Database, query: &str) -> Result<PeopleList, String> {
         total: everyone.len(),
         rows,
     })
-}
-
-#[derive(SurrealValue)]
-struct ExclusionRow {
-    mention_id: String,
-    person_id: String,
 }
 
 #[derive(SurrealValue)]
@@ -491,17 +478,15 @@ pub async fn person(db: &Database, id: &str) -> Result<Option<PersonView>, Strin
     let members: Vec<String> = std::iter::once(p.id.clone())
         .chain(p.merged.iter().cloned())
         .collect();
-    let mut resp = db
-        .query("SELECT mention_id, person_id FROM people_exclusions")
-        .await
-        .map_err(|e| e.to_string())?;
-    let exclusions: Vec<ExclusionRow> = resp.take(0).map_err(|e| e.to_string())?;
-    let mentions = mention_rows(db).await?;
-    for x in exclusions
+    let mut excluded: Vec<(String, String)> = records::exclusions(db)
+        .await?
         .into_iter()
-        .filter(|x| members.contains(&x.person_id))
-    {
-        let text = match mentions.get(&x.mention_id) {
+        .filter(|(_, person_id)| members.contains(person_id))
+        .collect();
+    excluded.sort();
+    let mentions = mention_rows(db).await?;
+    for (mention_id, person_id) in excluded {
+        let text = match mentions.get(&mention_id) {
             Some(m) => format!(
                 "{} of {} is not this person",
                 one_of(&m.source_kind),
@@ -514,8 +499,8 @@ pub async fn person(db: &Database, id: &str) -> Result<Option<PersonView>, Strin
             by: "you".to_string(),
             guessed: false,
             undo: Undo::Exclusion {
-                mention_id: x.mention_id,
-                person_id: x.person_id,
+                mention_id,
+                person_id,
             },
         });
     }
