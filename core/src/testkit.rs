@@ -1,4 +1,5 @@
-//! Test scaffolding shared across modules: a writer over a fresh database, and a scripted model.
+//! Test scaffolding shared across modules: a writer over a fresh database, a scripted model, and
+//! the view fixture the frontend also reads.
 
 use std::sync::Arc;
 
@@ -25,6 +26,20 @@ pub(crate) async fn writer(
         device,
     );
     (db, writer)
+}
+
+/// One section of `fixtures/view_agreement.json`. A core view must serialise to it exactly,
+/// and the frontend's mirror of that view must read it back unchanged.
+pub(crate) fn view_fixture(key: &str) -> Value {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/view_agreement.json");
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    let all: Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|e| panic!("cannot parse {}: {e}", path.display()));
+    let section = all[key].clone();
+    assert!(section.is_object(), "the fixture has no `{key}`");
+    section
 }
 
 /// A model whose every JSON completion is the value it was built with.

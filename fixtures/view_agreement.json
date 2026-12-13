@@ -1,0 +1,112 @@
+{
+  "why": "Core serialises each view to exactly these values, and the frontend's hand mirrors must read them back unchanged. Every field holds a non-default value, so a field the frontend renamed or dropped comes back as its default and fails. Core tests: planning/view.rs, people/view.rs, people/questions.rs. Frontend test: types.rs.",
+  "plan_card": {
+    "proposal_id": "p1",
+    "status": "superseded",
+    "drafted": "07:40",
+    "until": "09:00",
+    "replaced_at": "08:15",
+    "day": {
+      "date": "2026-11-19",
+      "weekday": "Thursday",
+      "label": "Thu 19 Nov",
+      "window": "From 09:00 to 22:30",
+      "all_day": ["Reading week"],
+      "notices": ["The calendar has not refreshed since 08:00."]
+    },
+    "slots": [
+      {
+        "kind": "block",
+        "from": "09:00",
+        "to": "10:30",
+        "title": "Essay",
+        "place": "Library",
+        "moved": true,
+        "timer": {
+          "state": "running",
+          "line": "40 min working · 52 min since start",
+          "block_start": 1763560800
+        }
+      }
+    ],
+    "untimed": [{ "title": "Email the TA", "minutes": 10 }],
+    "fit": { "text": "4 h planned of 6 h free", "over": true },
+    "coming_due": [{ "title": "Quiz 3", "when": "tomorrow", "overdue": true }],
+    "unread": ["the calendar"]
+  },
+  "today": {
+    "day": {
+      "date": "2026-11-19",
+      "weekday": "Thursday",
+      "label": "Thu 19 Nov",
+      "window": "From 09:00 to 22:30",
+      "all_day": ["Reading week"],
+      "notices": ["The calendar has not refreshed since 08:00."]
+    },
+    "now": "09:40",
+    "slots": [
+      {
+        "kind": "block",
+        "from": "09:00",
+        "to": "10:30",
+        "title": "Essay",
+        "place": "Library",
+        "moved": true,
+        "timer": {
+          "state": "running",
+          "line": "40 min working · 52 min since start",
+          "block_start": 1763560800
+        }
+      }
+    ],
+    "now_at": 1,
+    "blocks_done": 2,
+    "untimed": [{ "title": "Email the TA", "minutes": 10 }],
+    "fit": { "text": "4 h planned of 6 h free", "over": true },
+    "free": "3 h 10 free",
+    "pending": true,
+    "due": [{ "title": "Quiz 3", "when": "tomorrow", "overdue": true }],
+    "thread_id": "t1"
+  },
+  "person": {
+    "id": "ada",
+    "name": "Ada Quill",
+    "provisional": true,
+    "also": ["Adda"],
+    "addresses": ["ada@example.org"],
+    "last": "Last: journal \"Coffee with Ada\", 30 Oct",
+    "facts": [{ "line": "Postdoc in the lab", "source": "you · 3 Oct" }],
+    "appears": "Appears in 2 emails",
+    "mentions": [{ "source": "email · 27 Nov", "line": "Draft attached" }],
+    "decisions": [
+      {
+        "text": "Linked from your journal",
+        "by": "automatic",
+        "guessed": true,
+        "undo": { "kind": "wrong", "mention_id": "m1", "person_id": "ada" }
+      }
+    ]
+  },
+  "question_card": {
+    "key": "m1",
+    "picker": true,
+    "heading": "Which Ada?",
+    "source": "From an email · sender not yet confirmed",
+    "email": true,
+    "lapses_tonight": true,
+    "confirms_address": true,
+    "rows": [
+      {
+        "mention_id": "m1",
+        "name": "Ada",
+        "line": "Draft attached",
+        "sender": "Ada <ada@example.org>",
+        "candidates": [
+          { "person_id": "ada", "name": "Ada Quill", "context": "Postdoc in the lab" }
+        ],
+        "answered": "Ada Quill",
+        "more": 2
+      }
+    ]
+  }
+}

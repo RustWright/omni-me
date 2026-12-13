@@ -673,6 +673,76 @@ mod tests {
         s.parse().unwrap()
     }
 
+    /// Core's half of `fixtures/view_agreement.json` (review T10); the frontend reads it back.
+    #[test]
+    fn the_plan_views_serialise_as_the_shared_fixture() {
+        let day = DayHead {
+            date: "2026-11-19".parse().unwrap(),
+            weekday: "Thursday".into(),
+            label: "Thu 19 Nov".into(),
+            window: Some("From 09:00 to 22:30".into()),
+            all_day: vec!["Reading week".into()],
+            notices: vec!["The calendar has not refreshed since 08:00.".into()],
+        };
+        let slot = Slot {
+            kind: SlotKind::Block,
+            from: "09:00".into(),
+            to: "10:30".into(),
+            title: "Essay".into(),
+            place: Some("Library".into()),
+            moved: true,
+            timer: Some(SlotTimer {
+                state: TimerShown::Running,
+                line: Some("40 min working · 52 min since start".into()),
+                block_start: 1_763_560_800,
+            }),
+            start: at("2026-11-19T14:00:00Z"),
+            end: at("2026-11-19T15:30:00Z"),
+        };
+        let untimed = UntimedItem {
+            title: "Email the TA".into(),
+            minutes: 10,
+        };
+        let fit = FitLine {
+            text: "4 h planned of 6 h free".into(),
+            over: true,
+        };
+        let due = DueItem {
+            title: "Quiz 3".into(),
+            when: "tomorrow".into(),
+            overdue: true,
+        };
+        let card = PlanCard {
+            proposal_id: "p1".into(),
+            status: PlanStatus::Superseded,
+            drafted: "07:40".into(),
+            until: Some("09:00".into()),
+            replaced_at: Some("08:15".into()),
+            day: day.clone(),
+            slots: vec![slot.clone()],
+            untimed: vec![untimed.clone()],
+            fit: Some(fit.clone()),
+            coming_due: vec![due.clone()],
+            unread: vec!["the calendar".into()],
+        };
+        let today = TodayView {
+            day,
+            now: "09:40".into(),
+            slots: vec![slot],
+            now_at: 1,
+            blocks_done: 2,
+            untimed: vec![untimed],
+            fit: Some(fit),
+            free: Some("3 h 10 free".into()),
+            pending: true,
+            due: vec![due],
+            thread_id: Some("t1".into()),
+        };
+        let fixture = crate::testkit::view_fixture;
+        assert_eq!(serde_json::to_value(&card).unwrap(), fixture("plan_card"));
+        assert_eq!(serde_json::to_value(&today).unwrap(), fixture("today"));
+    }
+
     #[test]
     fn a_stale_calendar_says_since_when() {
         let date: NaiveDate = "2026-11-26".parse().unwrap();

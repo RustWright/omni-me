@@ -722,6 +722,37 @@ mod tests {
     use crate::events::PeopleProjection;
     use crate::people::{MentionRecordedPayload, SourceKind, SourceRef, mention_id};
 
+    /// Core's half of `fixtures/view_agreement.json` (review T10); the frontend reads it back.
+    #[test]
+    fn a_question_card_serialises_as_the_shared_fixture() {
+        let card = Card {
+            key: "m1".into(),
+            picker: true,
+            heading: "Which Ada?".into(),
+            source: "From an email · sender not yet confirmed".into(),
+            email: true,
+            lapses_tonight: true,
+            confirms_address: true,
+            rows: vec![Row {
+                mention_id: "m1".into(),
+                name: "Ada".into(),
+                line: "Draft attached".into(),
+                sender: Some("Ada <ada@example.org>".into()),
+                candidates: vec![Choice {
+                    person_id: "ada".into(),
+                    name: "Ada Quill".into(),
+                    context: "Postdoc in the lab".into(),
+                }],
+                answered: Some("Ada Quill".into()),
+                more: 2,
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(&card).unwrap(),
+            crate::testkit::view_fixture("question_card")
+        );
+    }
+
     async fn harness() -> (Database, EventWriter, ResolvedConfig) {
         let (db, writer) = crate::testkit::writer(vec![Box::new(PeopleProjection)], "d").await;
         let mut config = ResolvedConfig::default();

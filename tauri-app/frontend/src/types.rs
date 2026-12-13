@@ -3011,3 +3011,33 @@ mod reply_outcome_tests {
         );
     }
 }
+
+/// The frontend's half of `fixtures/view_agreement.json` (review T10). Core serialises each view
+/// to that file; these mirrors must read it back unchanged. A field renamed on one side comes
+/// back as its default here, which no longer matches.
+#[cfg(test)]
+mod view_agreement_tests {
+    use super::*;
+    use serde::de::DeserializeOwned;
+
+    fn round_trips<T: DeserializeOwned + Serialize>(key: &str) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/view_agreement.json");
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        let all: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let section = all[key].clone();
+        assert!(section.is_object(), "the fixture has no `{key}`");
+        let read: T = serde_json::from_value(section.clone())
+            .unwrap_or_else(|e| panic!("`{key}` does not decode: {e}"));
+        assert_eq!(serde_json::to_value(&read).unwrap(), section, "`{key}`");
+    }
+
+    #[test]
+    fn the_plan_and_people_mirrors_read_every_field_core_writes() {
+        round_trips::<PlanCard>("plan_card");
+        round_trips::<TodayView>("today");
+        round_trips::<PersonView>("person");
+        round_trips::<QuestionCard>("question_card");
+    }
+}

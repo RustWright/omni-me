@@ -611,6 +611,41 @@ mod tests {
     use crate::events::PeopleProjection;
     use crate::people::{MentionRecordedPayload, PersonAddedPayload, SourceKind, SourceRef};
 
+    /// Core's half of `fixtures/view_agreement.json` (review T10); the frontend reads it back.
+    #[test]
+    fn the_person_view_serialises_as_the_shared_fixture() {
+        let view = PersonView {
+            id: "ada".into(),
+            name: "Ada Quill".into(),
+            provisional: true,
+            also: vec!["Adda".into()],
+            addresses: vec!["ada@example.org".into()],
+            last: Some("Last: journal \"Coffee with Ada\", 30 Oct".into()),
+            facts: vec![FactLine {
+                line: "Postdoc in the lab".into(),
+                source: "you · 3 Oct".into(),
+            }],
+            appears: Some("Appears in 2 emails".into()),
+            mentions: vec![MentionLine {
+                source: "email · 27 Nov".into(),
+                line: "Draft attached".into(),
+            }],
+            decisions: vec![Decision {
+                text: "Linked from your journal".into(),
+                by: "automatic".into(),
+                guessed: true,
+                undo: Undo::Wrong {
+                    mention_id: "m1".into(),
+                    person_id: "ada".into(),
+                },
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(&view).unwrap(),
+            crate::testkit::view_fixture("person")
+        );
+    }
+
     #[tokio::test]
     async fn wrong_on_a_guess_leaves_an_undoable_line_naming_its_source() {
         let (db, w) = crate::testkit::writer(vec![Box::new(PeopleProjection)], "d").await;
