@@ -1231,10 +1231,10 @@ mod tests {
         ] {
             let count = |d: Database| async move {
                 let mut r = d
-                    .query(format!("SELECT VALUE count() FROM {table} GROUP ALL"))
+                    .query(format!("SELECT count() AS n FROM {table} GROUP ALL"))
                     .await
                     .unwrap();
-                r.take::<Vec<i64>>(0).unwrap()
+                r.take::<Vec<serde_json::Value>>(0).unwrap()
             };
             assert_eq!(
                 count(restored.clone()).await,
