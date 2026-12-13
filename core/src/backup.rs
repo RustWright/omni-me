@@ -444,7 +444,7 @@ fn nightly_state(
         runs.iter()
             .filter(uploaded)
             .filter_map(|r| r.counts.get(HELD).map(|&bytes| (bytes, r.ended_at)))
-            .last()
+            .next_back()
             .map(|(bytes, at)| Reference { bytes, at })
     };
     (done, accepted.or_else(still_held))

@@ -148,7 +148,7 @@ async fn a_tick_and_its_undo_settle_by_edit_time() {
         "e2",
         json!({"item_id": "I1", "date": "2026-12-12"}),
     );
-    let count = "SELECT VALUE count() FROM routine_completions GROUP ALL";
+    let count = "SELECT * FROM routine_completions";
     for order in [
         vec![tick.clone(), undo.clone()],
         vec![undo.clone(), tick.clone()],
