@@ -1092,7 +1092,11 @@ mod tests {
         let db = crate::db::test_db().await;
         let runner = ProjectionRunner::new(
             db.clone(),
-            vec![Box::new(NotesProjection), Box::new(PeopleProjection)],
+            vec![
+                Box::new(NotesProjection),
+                Box::new(TasksProjection),
+                Box::new(PeopleProjection),
+            ],
         );
         runner.init_all().await.unwrap();
         init_schema(&db).await.unwrap();
