@@ -112,6 +112,20 @@ pub struct BackupPaths {
     pub config: Vec<PathBuf>,
 }
 
+/// What the blob pass asks of the bucket: rclone in production, a fake in tests, since the
+/// pass decides which off-box copies are deleted.
+#[async_trait::async_trait]
+trait Remote: Send + Sync {
+    async fn run(&self, args: &[&str]) -> Result<String, String>;
+}
+
+#[async_trait::async_trait]
+impl Remote for Rclone {
+    async fn run(&self, args: &[&str]) -> Result<String, String> {
+        Rclone::run(self, args).await
+    }
+}
+
 /// rclone configured entirely through its environment, so no secret is written to disk or argv.
 struct Rclone {
     env: Vec<(String, String)>,
@@ -246,7 +260,7 @@ struct BlobPass {
 
 /// The blob names the backup holds. An empty or never-written prefix lists as
 /// "directory not found" on object stores, which here means nothing is backed up yet.
-async fn list_blobs(rc: &Rclone) -> Result<BTreeSet<String>, String> {
+async fn list_blobs(rc: &dyn Remote) -> Result<BTreeSet<String>, String> {
     let listing = match rc.run(&["lsf", "blobs:", "--files-only"]).await {
         Ok(listing) => listing,
         Err(e) if e.contains("directory not found") => String::new(),
@@ -261,7 +275,7 @@ async fn list_blobs(rc: &Rclone) -> Result<BTreeSet<String>, String> {
 }
 
 async fn back_up_blobs(
-    rc: &Rclone,
+    rc: &dyn Remote,
     db: &Database,
     paths: &BackupPaths,
 ) -> Result<BlobPass, String> {
@@ -1032,5 +1046,209 @@ mod tests {
             None,
             "nothing to compare with"
         );
+    }
+
+    /// A bucket that lists what it was given and records every command.
+    struct FakeRemote {
+        listing: Vec<String>,
+        calls: std::sync::Mutex<Vec<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Remote for FakeRemote {
+        async fn run(&self, args: &[&str]) -> Result<String, String> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(args.iter().map(|a| a.to_string()).collect());
+            Ok(match args.first() {
+                Some(&"lsf") => self.listing.join("\n"),
+                _ => String::new(),
+            })
+        }
+    }
+
+    /// The purge filter decides which off-box copies are deleted, and the bucket holds the only
+    /// other copy of a blob (review T1). One purged document, one live, and one purged whose
+    /// blob a live one shares: only the first blob may leave the backup.
+    #[tokio::test]
+    async fn only_a_blob_every_holder_purged_leaves_the_backup() {
+        use crate::events::{
+            DocumentsProjection, EventStore, NewEvent, ProjectionRunner, SurrealEventStore,
+        };
+        let (gone, live, shared) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
+        let db = crate::db::test_db().await;
+        let runner = ProjectionRunner::new(db.clone(), vec![Box::new(DocumentsProjection)]);
+        runner.init_all().await.unwrap();
+        let store = SurrealEventStore::new(db.clone());
+        let archived = |doc: &str, sha: &str| {
+            (
+                "document_archived",
+                doc.to_string(),
+                serde_json::json!({"document_id": doc, "sha256": sha, "filename": "f.pdf",
+                    "mime_type": "application/pdf", "size": 1,
+                    "archived_at": "2026-12-01T00:00:00Z", "source": "upload",
+                    "text_source": "none"}),
+            )
+        };
+        let purge = |doc: &str| {
+            (
+                "document_purged",
+                doc.to_string(),
+                serde_json::json!({"document_id": doc, "purged_at": "2026-12-02T00:00:00Z"}),
+            )
+        };
+        for (kind, doc, payload) in [
+            archived("d1", &gone),
+            archived("d2", &live),
+            archived("d3", &shared),
+            archived("d4", &shared),
+            purge("d1"),
+            purge("d3"),
+        ] {
+            let stored = store
+                .append(NewEvent {
+                    id: None,
+                    event_type: kind.into(),
+                    aggregate_id: doc,
+                    timestamp: Utc::now(),
+                    device_id: "d".into(),
+                    payload,
+                })
+                .await
+                .unwrap();
+            runner.apply_events(&[stored]).await.unwrap();
+        }
+        let all = [gone.clone(), live.clone(), shared.clone()];
+        assert_eq!(
+            purged(&db, &all).await.unwrap(),
+            BTreeSet::from([gone.clone()])
+        );
+
+        // None of the three is on the box; the bucket holds all three.
+        let dir = tempfile::tempdir().unwrap();
+        let paths = BackupPaths {
+            blob_dir: dir.path().join("blobs"),
+            staging: dir.path().join("staging"),
+            config: vec![],
+        };
+        std::fs::create_dir_all(&paths.blob_dir).unwrap();
+        let remote = FakeRemote {
+            listing: all.to_vec(),
+            calls: Default::default(),
+        };
+        let pass = back_up_blobs(&remote, &db, &paths).await.unwrap();
+        let deletes: Vec<Vec<String>> = remote
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c[0] == "deletefile")
+            .cloned()
+            .collect();
+        assert_eq!(
+            deletes,
+            [vec!["deletefile".to_string(), format!("blobs:{gone}")]]
+        );
+        assert_eq!(pass.counts["deleted_purged"], 1);
+        assert_eq!(pass.counts["missing_here"], 2);
+    }
+
+    /// The nightly export is the artifact a restore imports, so import it (review T2): every
+    /// table comes back with its rows, and the log in its stored order.
+    #[tokio::test]
+    async fn the_nightly_export_imports_whole() {
+        use crate::events::{
+            BudgetProjection, EventStore, NewEvent, NotesProjection, ProjectionRunner,
+            SurrealEventStore, TasksProjection,
+        };
+        let db = crate::db::test_db().await;
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![
+                Box::new(NotesProjection),
+                Box::new(BudgetProjection),
+                Box::new(TasksProjection),
+            ],
+        );
+        runner.init_all().await.unwrap();
+        let store = SurrealEventStore::new(db.clone());
+        let events = [
+            (
+                "journal_entry_created",
+                "2026-12-01",
+                serde_json::json!({"journal_id": "2026-12-01", "date": "2026-12-01",
+                                   "raw_text": "a line"}),
+            ),
+            (
+                "transaction_recorded",
+                "T1",
+                serde_json::json!({"txn_id": "T1", "date": "2026-12-01", "description": "Bread",
+                    "postings": [
+                        {"account": "Assets:Cash", "commodity": "CAD", "amount": "-4"},
+                        {"account": "Expenses:Food", "commodity": "CAD", "amount": "4"}]}),
+            ),
+            (
+                "task_created",
+                "K1",
+                serde_json::json!({"task_id": "K1", "title": "Call the bank"}),
+            ),
+        ];
+        for (kind, aggregate, payload) in events {
+            let stored = store
+                .append(NewEvent {
+                    id: None,
+                    event_type: kind.into(),
+                    aggregate_id: aggregate.into(),
+                    timestamp: Utc::now(),
+                    device_id: "d".into(),
+                    payload,
+                })
+                .await
+                .unwrap();
+            runner.apply_events(&[stored]).await.unwrap();
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("db.surql");
+        db.export(&file).await.unwrap();
+        // A restore lands in an empty database: no schema of its own before the import.
+        let restored = db.clone();
+        restored
+            .use_ns(format!("restore_{}", ulid::Ulid::new()))
+            .use_db("restored")
+            .await
+            .unwrap();
+        restored.import(&file).await.unwrap();
+
+        for table in [
+            "events",
+            "journal_entries",
+            "transactions",
+            "tasks",
+            "edit_stamps",
+            "projection_versions",
+        ] {
+            let count = |d: Database| async move {
+                let mut r = d
+                    .query(format!("SELECT VALUE count() FROM {table} GROUP ALL"))
+                    .await
+                    .unwrap();
+                r.take::<Vec<i64>>(0).unwrap()
+            };
+            assert_eq!(
+                count(restored.clone()).await,
+                count(db.clone()).await,
+                "{table} came back different"
+            );
+        }
+        let order = |d: Database| async move {
+            let mut r = d
+                .query("SELECT VALUE meta::id(id) FROM events ORDER BY received_at, id")
+                .await
+                .unwrap();
+            r.take::<Vec<String>>(0).unwrap()
+        };
+        assert_eq!(order(restored).await, order(db).await);
     }
 }
