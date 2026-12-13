@@ -364,15 +364,26 @@ impl<'a> Session<'a> {
         let system = match who {
             Some(who) => {
                 tracing::info!(specialist = ?who, fixed = self.fixed.is_some(), "routed");
-                if who == super::specialist::Specialist::Planning
-                    && let Some(calendar) = self.calendar
-                    && let Err(e) = calendar.refresh().await
-                {
-                    // The server records a failed read itself; the brief says the calendar is
-                    // stale once that record has synced.
-                    tracing::warn!(error = %e, "calendar refresh before planning failed");
-                }
-                let brief = super::specialist::brief(self.db, self.config, who).await;
+                let brief = match (who, self.calendar) {
+                    (super::specialist::Specialist::Planning, Some(calendar)) => {
+                        // Only the calendar sections wait on the refresh.
+                        let now = chrono::Utc::now();
+                        let (read, rest) = tokio::join!(
+                            calendar.refresh(),
+                            crate::planning::brief::without_calendar(self.db, self.config, now)
+                        );
+                        if let Err(e) = read {
+                            // The server records a failed read itself; the brief says the
+                            // calendar is stale once that record has synced.
+                            tracing::warn!(error = %e, "calendar refresh before planning failed");
+                        }
+                        let context =
+                            crate::planning::brief::with_calendar(self.db, self.config, now, rest)
+                                .await;
+                        super::specialist::planning(&context)
+                    }
+                    _ => super::specialist::brief(self.db, self.config, who).await,
+                };
                 format!("{system}{brief}")
             }
             None => system,

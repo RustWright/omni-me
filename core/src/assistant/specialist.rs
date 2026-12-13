@@ -134,13 +134,17 @@ and copy how they were recorded: accounts, tags and description style.\n\
 - \"Most recent\" means the latest date: list transactions and compare dates rather than \
 trusting search order.";
 
+/// The planning specialist's brief around an already built context.
+pub fn planning(context: &str) -> String {
+    format!("{}{context}", crate::planning::brief::RULES)
+}
+
 /// The instructions and context a specialist adds to the system prompt.
 pub async fn brief(db: &Database, config: &ResolvedConfig, specialist: Specialist) -> String {
     match specialist {
         Specialist::General => String::new(),
         Specialist::Planning => {
-            let context = crate::planning::brief::context(db, config, chrono::Utc::now()).await;
-            format!("{}{context}", crate::planning::brief::RULES)
+            planning(&crate::planning::brief::context(db, config, chrono::Utc::now()).await)
         }
         Specialist::Ledger => {
             // The list is what a proposal is checked against, so it is always sent;

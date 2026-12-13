@@ -51,6 +51,42 @@ looking back, if it is listed.";
 
 /// The context block: today, while any of it is left, then tomorrow.
 pub async fn context(db: &Database, config: &ResolvedConfig, now: DateTime<Utc>) -> String {
+    let rest = without_calendar(db, config, now).await;
+    with_calendar(db, config, now, rest).await
+}
+
+/// The sections that read no calendar, built while a calendar refresh is still running.
+pub struct Rest {
+    looking_back: String,
+    looking_ahead: String,
+}
+
+pub async fn without_calendar(db: &Database, config: &ResolvedConfig, now: DateTime<Utc>) -> Rest {
+    let tz = config.user_zone();
+    let today = now.with_timezone(&tz).date_naive();
+    let mut looking_back = past_week(db, tz, today).await;
+    looking_back.push_str(&miss_lines(db, tz, today).await);
+    if config.enabled(Feature::Routines) {
+        looking_back.push_str(&unrecorded_routines(db, today).await);
+    }
+    let mut looking_ahead = goal_lines(db, today).await;
+    if config.enabled(Feature::Tasks) {
+        looking_ahead.push_str(&open_tasks(db, today).await);
+        looking_ahead.push_str(&waiting_lines(db, config, today).await);
+    }
+    Rest {
+        looking_back,
+        looking_ahead,
+    }
+}
+
+/// The calendar sections, read now, around `rest` in the brief's order.
+pub async fn with_calendar(
+    db: &Database,
+    config: &ResolvedConfig,
+    now: DateTime<Utc>,
+    rest: Rest,
+) -> String {
     let tz = config.user_zone();
     let today = now.with_timezone(&tz).date_naive();
     let mut out = String::new();
@@ -83,17 +119,9 @@ pub async fn context(db: &Database, config: &ResolvedConfig, now: DateTime<Utc>)
             }
         }
     }
-    out.push_str(&past_week(db, tz, today).await);
-    out.push_str(&miss_lines(db, tz, today).await);
-    if config.enabled(Feature::Routines) {
-        out.push_str(&unrecorded_routines(db, today).await);
-    }
+    out.push_str(&rest.looking_back);
     out.push_str(&week_ahead(db, config, now, today).await);
-    out.push_str(&goal_lines(db, today).await);
-    if config.enabled(Feature::Tasks) {
-        out.push_str(&open_tasks(db, today).await);
-        out.push_str(&waiting_lines(db, config, today).await);
-    }
+    out.push_str(&rest.looking_ahead);
     out
 }
 

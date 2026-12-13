@@ -32,7 +32,8 @@ source is failing, and the planning brief tells the model its events may be out 
 
 **The server reads; every other device asks it to.** Only the server holds the source. It reads
 every 15 minutes, and on `POST /calendar/refresh`. The agent calls that route before any planning
-answer, the morning ritual included, then pulls and applies the result before the brief is built.
+answer, the morning ritual included, then pulls and applies the result before the brief's
+calendar sections are built. The sections that read no calendar are built while it runs.
 One lock per source keeps the loop and a refresh from diffing against the same record at once.
 The route answers 404 when the server has no source, which a device treats as "nothing fresher",
 the same answer a server built before the route gives.
