@@ -301,3 +301,169 @@ async fn morning_threads(
     let rows: Vec<String> = resp.take(0).map_err(|e| e.to_string())?;
     Ok(rows)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::events::{
+        AssistantProjection, AssistantProposalMadePayload, AssistantQuestionAskedPayload,
+        ConfigProjection, NewEvent, NotesProjection, PlanningProjection, RoutinesProjection,
+    };
+
+    // Far ahead, so only the `now` each test passes decides what is due. Defaults hold: UTC,
+    // quiet 22:00-08:00, the fallback at 11:00, bed at 23:30.
+    const DAY: &str = "2099-01-05";
+
+    fn at(hm: &str) -> DateTime<Utc> {
+        format!("{DAY}T{hm}:00Z").parse().unwrap()
+    }
+
+    fn day() -> NaiveDate {
+        DAY.parse().unwrap()
+    }
+
+    async fn harness() -> (Database, Arc<EventWriter>) {
+        let (db, writer) = crate::testkit::writer(
+            vec![
+                Box::new(AssistantProjection),
+                Box::new(PlanningProjection),
+                Box::new(ConfigProjection),
+                Box::new(NotesProjection),
+                Box::new(RoutinesProjection),
+            ],
+            "agent",
+        )
+        .await;
+        (db, Arc::new(writer))
+    }
+
+    async fn ask(w: &EventWriter, thread: &str, prompt: Option<&str>, when: DateTime<Utc>) {
+        let payload = AssistantQuestionAskedPayload {
+            thread_id: thread.into(),
+            message_id: format!("{thread}-q"),
+            text: "Draft my plan for today.".into(),
+            title: None,
+            scheduled: prompt.is_some(),
+            prompt_name: prompt.map(str::to_string),
+        };
+        let mut event = NewEvent::assistant_question_asked("agent", &payload).unwrap();
+        event.timestamp = when;
+        w.append_new(event).await.unwrap();
+    }
+
+    async fn propose_plan(w: &EventWriter, id: &str, thread: &str, when: DateTime<Utc>) {
+        let payload = AssistantProposalMadePayload {
+            proposal_id: id.into(),
+            thread_id: thread.into(),
+            message_id: format!("{id}-m"),
+            action: plan::PLAN_SET.into(),
+            args: serde_json::json!({ "date": DAY, "blocks": ["13:00-14:00 Essay"] }),
+            rationale: "the morning".into(),
+            reversible: true,
+        };
+        let mut event = NewEvent::assistant_proposal_made("agent", &payload).unwrap();
+        event.timestamp = when;
+        w.append_new(event).await.unwrap();
+    }
+
+    async fn due(db: &Database, now: DateTime<Utc>) -> Option<NaiveDate> {
+        draft_due(db, &ResolvedConfig::default(), now)
+            .await
+            .unwrap()
+    }
+
+    /// The control for the refusals below: past the fallback, with nothing else in the way.
+    #[tokio::test]
+    async fn the_morning_plan_is_due_after_the_fallback_hour() {
+        let (db, _w) = harness().await;
+        assert_eq!(due(&db, at("12:00")).await, Some(day()));
+    }
+
+    #[tokio::test]
+    async fn not_due_in_quiet_hours_or_before_first_activity_and_the_fallback() {
+        let (db, _w) = harness().await;
+        assert_eq!(due(&db, at("07:00")).await, None, "quiet hours");
+        assert_eq!(
+            due(&db, at("09:00")).await,
+            None,
+            "no activity, before 11:00"
+        );
+    }
+
+    #[tokio::test]
+    async fn not_due_while_a_question_he_typed_waits() {
+        let (db, w) = harness().await;
+        ask(&w, "chat", None, at("09:30")).await;
+        assert_eq!(due(&db, at("12:00")).await, None);
+    }
+
+    #[tokio::test]
+    async fn not_due_once_a_plan_is_proposed_for_the_day() {
+        let (db, w) = harness().await;
+        propose_plan(&w, "p1", "chat", at("09:30")).await;
+        assert_eq!(due(&db, at("12:00")).await, None);
+    }
+
+    #[tokio::test]
+    async fn not_due_twice_in_a_day() {
+        let (db, w) = harness().await;
+        ask(&w, "morning", Some(MORNING_PLAN), at("11:00")).await;
+        assert_eq!(due(&db, at("12:00")).await, None);
+    }
+
+    #[derive(Default)]
+    struct Recorded(Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl Notifier for Recorded {
+        async fn send(&self, n: &Notification) -> Result<(), String> {
+            self.0.lock().unwrap().push(n.message.clone());
+            Ok(())
+        }
+    }
+
+    async fn job() -> (Arc<EventWriter>, RitualJob, Arc<Recorded>) {
+        let (db, w) = harness().await;
+        let sent = Arc::new(Recorded::default());
+        let job = RitualJob::new(db, w.clone(), Some(sent.clone() as Arc<dyn Notifier>));
+        job.init_schema().await.unwrap();
+        (w, job, sent)
+    }
+
+    #[tokio::test]
+    async fn the_morning_plan_is_pushed_once_however_often_it_ticks() {
+        let (w, job, sent) = job().await;
+        ask(&w, "morning", Some(MORNING_PLAN), at("11:00")).await;
+        propose_plan(&w, "p1", "morning", at("11:05")).await;
+        assert!(job.tick(at("12:00")).await.unwrap().pushed);
+        assert!(!job.tick(at("12:00")).await.unwrap().pushed);
+        assert!(!job.tick(at("12:01")).await.unwrap().pushed);
+        assert_eq!(sent.0.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_plan_asked_for_in_chat_is_not_pushed() {
+        let (w, job, sent) = job().await;
+        ask(&w, "chat", None, at("11:00")).await;
+        propose_plan(&w, "p1", "chat", at("11:05")).await;
+        assert!(!job.tick(at("12:00")).await.unwrap().pushed);
+        assert!(sent.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_lapsed_plan_is_closed_and_not_pushed() {
+        let (w, job, sent) = job().await;
+        ask(&w, "morning", Some(MORNING_PLAN), at("11:00")).await;
+        propose_plan(&w, "p1", "morning", at("11:05")).await;
+        let report = job.tick(at("15:00")).await.unwrap();
+        assert_eq!(
+            report.closed, 1,
+            "its first block started at 13:00 untouched"
+        );
+        assert!(!report.pushed);
+        assert!(sent.0.lock().unwrap().is_empty());
+        assert!(plan::pending(&job.db).await.unwrap().is_empty());
+    }
+}
