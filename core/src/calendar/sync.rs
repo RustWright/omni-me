@@ -113,14 +113,15 @@ pub async fn sync_once(
 /// would otherwise diff against the same record and both append the change.
 pub struct Reader {
     source: std::sync::Arc<dyn CalendarSource>,
-    turn: tokio::sync::Mutex<()>,
+    /// Held across a read; also when that read last succeeded.
+    turn: tokio::sync::Mutex<Option<std::time::Instant>>,
 }
 
 impl Reader {
     pub fn new(source: std::sync::Arc<dyn CalendarSource>) -> Self {
         Reader {
             source,
-            turn: tokio::sync::Mutex::new(()),
+            turn: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -134,8 +135,27 @@ impl Reader {
         writer: &EventWriter,
         now: DateTime<Utc>,
     ) -> Result<SyncOutcome, String> {
-        let _turn = self.turn.lock().await;
-        sync_once(db, writer, self.source.as_ref(), now).await
+        self.read_unless_fresh(db, writer, now, std::time::Duration::ZERO)
+            .await
+            .map(|o| o.unwrap_or(SyncOutcome::Unchanged))
+    }
+
+    /// As [`Self::read`], but `None` without reading when the last good read is under `fresh`
+    /// old: each question of a planning conversation would otherwise wait on its own read.
+    pub async fn read_unless_fresh(
+        &self,
+        db: &Database,
+        writer: &EventWriter,
+        now: DateTime<Utc>,
+        fresh: std::time::Duration,
+    ) -> Result<Option<SyncOutcome>, String> {
+        let mut last_good = self.turn.lock().await;
+        if !fresh.is_zero() && last_good.is_some_and(|t| t.elapsed() < fresh) {
+            return Ok(None);
+        }
+        let outcome = sync_once(db, writer, self.source.as_ref(), now).await?;
+        *last_good = Some(std::time::Instant::now());
+        Ok(Some(outcome))
     }
 }
 

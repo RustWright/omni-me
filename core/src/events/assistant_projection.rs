@@ -91,6 +91,9 @@ impl Projection for AssistantProjection {
                  TYPE option<string>;
              DEFINE INDEX IF NOT EXISTS assistant_messages_thread
                  ON assistant_messages FIELDS thread_id;
+             -- The agent's tick asks each scheduled prompt's last run several times a minute.
+             DEFINE INDEX IF NOT EXISTS assistant_messages_prompt
+                 ON assistant_messages FIELDS prompt_name, created_at;
 
              DEFINE TABLE IF NOT EXISTS assistant_proposals SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS proposal_id ON assistant_proposals TYPE string;

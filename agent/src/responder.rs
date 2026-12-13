@@ -119,9 +119,8 @@ impl Responder<'_> {
                 },
                 _ = floor.tick() => {
                     // Checked on the same tick as the sweep rather than on a timer
-                    // of its own. `is_due` is a date comparison, so asking it
-                    // every 30s costs one query and removes a second clock that
-                    // could disagree with this one about what day it is.
+                    // of its own, so no second clock can disagree with this one about
+                    // what day it is. Each prompt costs one indexed lookup of its last run.
                     self.maybe_run_scheduled().await;
                     self.maybe_tidy_chats(&mut last_tidy).await;
                     self.sweep().await;
@@ -175,8 +174,20 @@ impl Responder<'_> {
             if !rituals::runs_today(&prompt) {
                 continue;
             }
+            // Due first: one indexed lookup, so a ritual that is not due costs no more. The
+            // pause check reads its recent runs, and only matters once it would be raised.
+            let last = match scheduled::last_run(self.db, prompt.name).await {
+                Ok(last) => last,
+                Err(e) => {
+                    tracing::warn!(prompt = prompt.name, error = %e, "could not read the last run; skipping this tick");
+                    continue;
+                }
+            };
+            if !scheduled::is_due_now(&prompt, last) {
+                continue;
+            }
             match rituals::paused(self.db, prompt.name).await {
-                Ok(false) => self.maybe_run(&prompt).await,
+                Ok(false) => self.raise(&prompt).await,
                 Ok(true) => {}
                 Err(e) => {
                     tracing::warn!(prompt = prompt.name, error = %e, "could not read its runs; skipping this tick")
