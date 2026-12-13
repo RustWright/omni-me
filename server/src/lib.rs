@@ -399,9 +399,13 @@ pub async fn run(cfg: RunConfig) {
         instance,
         purge_ticket: Arc::new(tokio::sync::Mutex::new(None)),
         wipe_ticket: Arc::new(tokio::sync::Mutex::new(None)),
-        calendar: cfg
-            .calendar
-            .map(|s| Arc::new(omni_me_core::calendar::sync::Reader::new(s))),
+        // A refresh within five minutes of a good read skips it (review P-I2).
+        calendar: cfg.calendar.map(|s| {
+            Arc::new(
+                omni_me_core::calendar::sync::Reader::new(s)
+                    .fresh_for(std::time::Duration::from_secs(5 * 60)),
+            )
+        }),
     };
 
     // Auto-import: the engine owns the store/projections/device_id but not the

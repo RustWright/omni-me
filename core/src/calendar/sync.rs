@@ -115,6 +115,8 @@ pub struct Reader {
     source: std::sync::Arc<dyn CalendarSource>,
     /// Held across a read; also when that read last succeeded.
     turn: tokio::sync::Mutex<Option<std::time::Instant>>,
+    /// How recent a good read answers [`Self::refresh`] without reading again. Zero by default.
+    fresh: std::time::Duration,
 }
 
 impl Reader {
@@ -122,7 +124,25 @@ impl Reader {
         Reader {
             source,
             turn: tokio::sync::Mutex::new(None),
+            fresh: std::time::Duration::ZERO,
         }
+    }
+
+    /// A good read this recent answers a refresh as it stands: a planning conversation asks
+    /// before every question, and each read is a provider round trip before the model starts.
+    pub fn fresh_for(mut self, fresh: std::time::Duration) -> Self {
+        self.fresh = fresh;
+        self
+    }
+
+    /// A read asked for before a plan: `None` when the last good read is fresh enough.
+    pub async fn refresh(
+        &self,
+        db: &Database,
+        writer: &EventWriter,
+        now: DateTime<Utc>,
+    ) -> Result<Option<SyncOutcome>, String> {
+        self.read_unless_fresh(db, writer, now, self.fresh).await
     }
 
     pub fn name(&self) -> &str {

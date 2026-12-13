@@ -27,10 +27,6 @@ pub struct RefreshView {
     pub removed: usize,
 }
 
-/// A calendar read this recent answers a refresh as it stands: a planning conversation asks
-/// before every question, and each read is a provider round trip before the model starts.
-const REFRESH_FRESH: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-
 /// Reads the calendar now, before a plan (ruling 113). 404 with no source, so a device treats a
 /// server without one, and one built before this route, the same way.
 async fn refresh_calendar(
@@ -41,12 +37,7 @@ async fn refresh_calendar(
         return Err((StatusCode::NOT_FOUND, "no calendar source".to_string()));
     };
     match reader
-        .read_unless_fresh(
-            &state.db,
-            &writer(&state),
-            chrono::Utc::now(),
-            REFRESH_FRESH,
-        )
+        .refresh(&state.db, &writer(&state), chrono::Utc::now())
         .await
     {
         Ok(None | Some(SyncOutcome::Unchanged)) => Ok(Json(RefreshView {
