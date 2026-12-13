@@ -100,8 +100,7 @@ pub enum Piece {
     Person { id: String, text: String },
 }
 
-/// Split an answer at the names of the people it read (his call: only those, never every name
-/// on file). Whole names and confirmed aliases only, whole words, exact case: a name part such
+/// Split an answer at the names of the people it read (only those, never every name on file). Whole names and confirmed aliases only, whole words, exact case: a name part such
 /// as a shared surname is never matched, and a name two read people share links neither.
 pub fn link_people(text: &str, people: &[(String, Vec<String>)]) -> Vec<Piece> {
     let mut needles: Vec<(&str, &str)> = Vec::new();

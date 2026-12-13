@@ -5147,7 +5147,6 @@ pub async fn invoke_take_block_start() -> Result<Option<crate::types::StartedBlo
     }
 }
 
-/// What is left of today and the rest of the week.
 /// Start, Pause or Stop on a block in the Plan view; `step` is `start`, `pause` or `stop`.
 pub async fn invoke_block_timer(
     block_start: i64,
@@ -5172,6 +5171,7 @@ pub async fn invoke_block_timer(
     }
 }
 
+/// What is left of today and the rest of the week.
 pub async fn invoke_plan_view() -> Result<crate::types::PlanView, String> {
     #[cfg(feature = "mock")]
     {
