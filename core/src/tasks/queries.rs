@@ -310,6 +310,34 @@ pub async fn fetch_feed(url: &str) -> Result<String, String> {
     resp.text().await.map_err(|e| e.without_url().to_string())
 }
 
+/// The job: the LEARN feed every six hours, when its address is configured (ruling 122).
+pub struct LearnFeedJob {
+    pub db: Database,
+    pub writer: std::sync::Arc<EventWriter>,
+    pub url: String,
+}
+
+impl LearnFeedJob {
+    pub fn spawn(self) {
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(6 * 3600));
+            loop {
+                tick.tick().await;
+                match poll_learn(&self.db, &self.writer, &self.url).await {
+                    Ok((feed, recorded, moved)) => tracing::info!(
+                        deadlines = feed.deadlines.len(),
+                        unclassified = feed.problems.len(),
+                        recorded,
+                        tasks_moved = moved,
+                        "learn feed read"
+                    ),
+                    Err(e) => tracing::warn!(error = %e, "learn feed: read failed"),
+                }
+            }
+        });
+    }
+}
+
 /// One poll of the LEARN feed: fetch, read in the user's zone, record.
 pub async fn poll_learn(
     db: &Database,

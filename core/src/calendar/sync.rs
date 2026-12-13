@@ -179,6 +179,29 @@ impl Reader {
     }
 }
 
+/// The job: the calendar read every 15 minutes (ruling 113).
+pub struct CalendarJob {
+    pub reader: std::sync::Arc<Reader>,
+    pub db: Database,
+    pub writer: std::sync::Arc<EventWriter>,
+}
+
+impl CalendarJob {
+    pub fn spawn(self) {
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
+            loop {
+                tick.tick().await;
+                match self.reader.read(&self.db, &self.writer, Utc::now()).await {
+                    Ok(SyncOutcome::Unchanged) => {}
+                    Ok(outcome) => tracing::info!(?outcome, "calendar read"),
+                    Err(e) => tracing::warn!(error = %e, "calendar: read failed"),
+                }
+            }
+        });
+    }
+}
+
 /// Asks whichever host reads the calendar to read it now, and returns once the result is in
 /// the local record. A host with no source to read returns `Ok`.
 #[async_trait::async_trait]

@@ -23,8 +23,8 @@ cannot be known in advance. Sorted that way, omni-me's jobs are:
 | Shape | Device | Server | Agent host |
 |---|---|---|---|
 | Agent | | | answering a question; the daily check-in |
-| Workflow | | mail import (C0 triage, then C1 extraction); old-mail backfill (one screening call); document enrichment (C2 reader, or C3 transcriber for scans); note structuring (D) | |
-| Plain code | recurring detection; journal auto-close; retention candidates | bank import; off-box backup | chat tidying; search-index refresh |
+| Workflow | | mail import (C0 triage, then C1 extraction); old-mail backfill (one screening call); document enrichment (C2 reader, or C3 transcriber for scans); note structuring (D); journal routine ticks; people mentions | |
+| Plain code | recurring detection; journal auto-close; retention candidates | bank import; off-box backup; repeating tasks; calendar read; LEARN deadline feed | chat tidying; search-index refresh |
 | Inline | duplicate and reconciliation flags, computed on import or on read | | |
 
 The daily check-in is not a job of its own shape. On the hour it writes a question event with

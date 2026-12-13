@@ -427,6 +427,16 @@ pub const PENDING: &[PendingJob] = &[
         shape: Shape::PlainCode,
         host: Host::Server,
     },
+    PendingJob {
+        title: "People mentions",
+        shape: Shape::Workflow,
+        host: Host::Server,
+    },
+    PendingJob {
+        title: "Calendar read",
+        shape: Shape::PlainCode,
+        host: Host::Server,
+    },
 ];
 
 pub fn spec(name: &str) -> Option<&'static JobSpec> {

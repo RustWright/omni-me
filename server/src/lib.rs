@@ -487,29 +487,11 @@ pub async fn run(cfg: RunConfig) {
             }
         });
     }
-    // Repeating obligations: the next occurrence once the latest is closed or due. Ruling 131.
-    {
-        let (db, writer) = ((*state.db).clone(), enrich_writer.clone());
-        tokio::spawn(async move {
-            use omni_me_core::tasks::repeats;
-            let mut tick = tokio::time::interval(repeats::TICK);
-            loop {
-                tick.tick().await;
-                let today = match repeats::today(&db).await {
-                    Ok(d) => d,
-                    Err(e) => {
-                        tracing::warn!(error = %e, "repeating tasks: no zone; skipped");
-                        continue;
-                    }
-                };
-                match repeats::run(&db, &writer, today).await {
-                    Ok(0) => {}
-                    Ok(n) => tracing::info!(created = n, "repeating tasks: next occurrences made"),
-                    Err(e) => tracing::warn!(error = %e, "repeating tasks: run failed"),
-                }
-            }
-        });
+    omni_me_core::tasks::repeats::RepeatsJob {
+        db: (*state.db).clone(),
+        writer: enrich_writer.clone(),
     }
+    .spawn();
     // The morning plan's one silent push, and closing plans that lapsed or were replaced. The
     // agent drafts the plan. Ruling 98.
     {
@@ -522,133 +504,43 @@ pub async fn run(cfg: RunConfig) {
         ))
         .spawn();
     }
-    // Routine items ticked from journal lines, on the structurer seat. Ruling 127.
-    if state.llm_client.model_name() != "none" {
-        let (db, writer, llm) = (
-            (*state.db).clone(),
-            enrich_writer.clone(),
-            state.llm_client.clone(),
-        );
-        tokio::spawn(async move {
-            use omni_me_core::routine_ticks;
-            if let Err(e) = routine_ticks::init_schema(&db).await {
-                tracing::error!(error = %e, "journal ticks: no state table; job off");
-                return;
-            }
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
-            loop {
-                tick.tick().await;
-                let tz = match omni_me_core::events::load_shared(&db).await {
-                    Ok(c) => omni_me_core::assistant::scheduled::user_timezone(&c),
-                    Err(e) => {
-                        tracing::warn!(error = %e, "journal ticks: no config; skipped");
-                        continue;
-                    }
-                };
-                let today = chrono::Utc::now().with_timezone(&tz).date_naive();
-                let dates = [today - chrono::Duration::days(1), today];
-                match routine_ticks::run(&db, &writer, llm.as_ref(), &dates, tz).await {
-                    Ok(r) if r.lines_read == 0 => {}
-                    Ok(r) => tracing::info!(
-                        lines = r.lines_read,
-                        ticked = r.ticked,
-                        "journal ticks: lines read"
-                    ),
-                    Err(e) => tracing::warn!(error = %e, "journal ticks: run failed"),
-                }
-            }
-        });
+    let has_model = state.llm_client.model_name() != "none";
+    if has_model {
+        omni_me_core::routine_ticks::TicksJob {
+            db: (*state.db).clone(),
+            writer: enrich_writer.clone(),
+            llm: state.llm_client.clone(),
+        }
+        .spawn();
     }
-    // People mentions in journal lines, task text and email senders. Known names match with no
-    // model; new names are role D's, so without a model only known names are found. Rulings
-    // 124, 136, 137.
-    {
-        let (db, writer, blob_dir) = (
-            (*state.db).clone(),
-            enrich_writer.clone(),
-            (*state.blob_dir).clone(),
-        );
-        let llm = (state.llm_client.model_name() != "none").then(|| state.llm_client.clone());
-        let own: Vec<String> = creds
+    omni_me_core::people::finding::MentionsJob {
+        db: (*state.db).clone(),
+        writer: enrich_writer.clone(),
+        llm: has_model.then(|| state.llm_client.clone()),
+        blob_dir: (*state.blob_dir).clone(),
+        own_addresses: creds
             .imap
             .values()
             .map(|a| a.account.trim().to_lowercase())
-            .collect();
-        tokio::spawn(async move {
-            use omni_me_core::people::finding;
-            if let Err(e) = finding::init_schema(&db).await {
-                tracing::error!(error = %e, "people mentions: no state table; job off");
-                return;
-            }
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
-            loop {
-                tick.tick().await;
-                let config = match omni_me_core::events::load_shared(&db).await {
-                    Ok(c) => c,
-                    Err(e) => {
-                        tracing::warn!(error = %e, "people mentions: no config; skipped");
-                        continue;
-                    }
-                };
-                if !config.enabled(omni_me_core::config::Feature::People) {
-                    continue;
-                }
-                let tz = omni_me_core::assistant::scheduled::user_timezone(&config);
-                let today = chrono::Utc::now().with_timezone(&tz).date_naive();
-                let mail = finding::Mailbox {
-                    blob_dir: &blob_dir,
-                    own_addresses: &own,
-                };
-                match finding::run(&db, &writer, llm.as_deref(), Some(mail), today, tz).await {
-                    Ok(r) if r.lines_read == 0 => {}
-                    Ok(r) => tracing::info!(
-                        lines = r.lines_read,
-                        mentions = r.mentions,
-                        guessed = r.guessed,
-                        "people mentions: sources read"
-                    ),
-                    Err(e) => tracing::warn!(error = %e, "people mentions: run failed"),
-                }
-            }
-        });
+            .collect(),
     }
-    // The calendar, read every 15 minutes. Ruling 113.
+    .spawn();
     match state.calendar.clone() {
-        Some(reader) => {
-            let (db, writer) = ((*state.db).clone(), enrich_writer.clone());
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
-                loop {
-                    tick.tick().await;
-                    match reader.read(&db, &writer, chrono::Utc::now()).await {
-                        Ok(omni_me_core::calendar::sync::SyncOutcome::Unchanged) => {}
-                        Ok(outcome) => tracing::info!(?outcome, "calendar read"),
-                        Err(e) => tracing::warn!(error = %e, "calendar: read failed"),
-                    }
-                }
-            });
+        Some(reader) => omni_me_core::calendar::sync::CalendarJob {
+            reader,
+            db: (*state.db).clone(),
+            writer: enrich_writer.clone(),
         }
+        .spawn(),
         None => tracing::info!("no calendar source; the calendar read is off"),
     }
-    // Coursework deadlines from the LEARN feed, when its address is configured. Ruling 122.
     if let Some(url) = state.secrets.get("learn_feed_url").cloned() {
-        let (db, writer) = ((*state.db).clone(), enrich_writer.clone());
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(6 * 3600));
-            loop {
-                tick.tick().await;
-                match omni_me_core::tasks::queries::poll_learn(&db, &writer, &url).await {
-                    Ok((feed, recorded, moved)) => tracing::info!(
-                        deadlines = feed.deadlines.len(),
-                        unclassified = feed.problems.len(),
-                        recorded,
-                        tasks_moved = moved,
-                        "learn feed read"
-                    ),
-                    Err(e) => tracing::warn!(error = %e, "learn feed: read failed"),
-                }
-            }
-        });
+        omni_me_core::tasks::queries::LearnFeedJob {
+            db: (*state.db).clone(),
+            writer: enrich_writer.clone(),
+            url,
+        }
+        .spawn();
     } else {
         tracing::info!("learn_feed_url not in secrets; the LEARN deadline feed is off");
     }

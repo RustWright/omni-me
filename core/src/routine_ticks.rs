@@ -138,6 +138,47 @@ pub async fn init_schema(db: &Database) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// The job: every 15 minutes, yesterday's and today's journal lines not read before, on the
+/// structurer seat (ruling 127).
+pub struct TicksJob {
+    pub db: Database,
+    pub writer: std::sync::Arc<EventWriter>,
+    pub llm: std::sync::Arc<dyn LlmClient>,
+}
+
+impl TicksJob {
+    pub fn spawn(self) {
+        tokio::spawn(async move {
+            if let Err(e) = init_schema(&self.db).await {
+                tracing::error!(error = %e, "journal ticks: no state table; job off");
+                return;
+            }
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
+            loop {
+                tick.tick().await;
+                let tz = match crate::events::load_shared(&self.db).await {
+                    Ok(c) => crate::assistant::scheduled::user_timezone(&c),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "journal ticks: no config; skipped");
+                        continue;
+                    }
+                };
+                let today = Utc::now().with_timezone(&tz).date_naive();
+                let dates = [today - chrono::Duration::days(1), today];
+                match run(&self.db, &self.writer, self.llm.as_ref(), &dates, tz).await {
+                    Ok(r) if r.lines_read == 0 => {}
+                    Ok(r) => tracing::info!(
+                        lines = r.lines_read,
+                        ticked = r.ticked,
+                        "journal ticks: lines read"
+                    ),
+                    Err(e) => tracing::warn!(error = %e, "journal ticks: run failed"),
+                }
+            }
+        });
+    }
+}
+
 /// What one run did, for the log line.
 #[derive(Debug, Default, PartialEq)]
 pub struct Report {

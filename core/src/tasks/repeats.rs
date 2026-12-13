@@ -128,6 +128,35 @@ pub async fn run(db: &Database, writer: &EventWriter, today: NaiveDate) -> Resul
 /// Hourly is plenty for rules counted in days.
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// The job: each tick, the next occurrence of every series that is due (ruling 131).
+pub struct RepeatsJob {
+    pub db: Database,
+    pub writer: std::sync::Arc<EventWriter>,
+}
+
+impl RepeatsJob {
+    pub fn spawn(self) {
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(TICK);
+            loop {
+                tick.tick().await;
+                let today = match today(&self.db).await {
+                    Ok(d) => d,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "repeating tasks: no zone; skipped");
+                        continue;
+                    }
+                };
+                match run(&self.db, &self.writer, today).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(created = n, "repeating tasks: next occurrences made"),
+                    Err(e) => tracing::warn!(error = %e, "repeating tasks: run failed"),
+                }
+            }
+        });
+    }
+}
+
 /// The user's today, in the zone the check-in records. UTC when none is set.
 pub async fn today(db: &Database) -> Result<NaiveDate, EventError> {
     let config = crate::events::load_shared(db).await?;

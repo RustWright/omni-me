@@ -811,6 +811,60 @@ pub struct Mailbox<'a> {
     pub own_addresses: &'a [String],
 }
 
+/// The job: every 15 minutes while People is on, the mentions in sources not read before.
+/// Known names match with no model; new names are role D's, so without `llm` only known names
+/// are found (rulings 124, 136, 137).
+pub struct MentionsJob {
+    pub db: Database,
+    pub writer: std::sync::Arc<EventWriter>,
+    pub llm: Option<std::sync::Arc<dyn LlmClient>>,
+    pub blob_dir: std::path::PathBuf,
+    /// The mailboxes' own addresses, lowercased.
+    pub own_addresses: Vec<String>,
+}
+
+impl MentionsJob {
+    pub fn spawn(self) {
+        tokio::spawn(async move {
+            if let Err(e) = init_schema(&self.db).await {
+                tracing::error!(error = %e, "people mentions: no state table; job off");
+                return;
+            }
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
+            loop {
+                tick.tick().await;
+                let config = match crate::events::load_shared(&self.db).await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "people mentions: no config; skipped");
+                        continue;
+                    }
+                };
+                if !config.enabled(crate::config::Feature::People) {
+                    continue;
+                }
+                let tz = crate::assistant::scheduled::user_timezone(&config);
+                let today = Utc::now().with_timezone(&tz).date_naive();
+                let mail = Mailbox {
+                    blob_dir: &self.blob_dir,
+                    own_addresses: &self.own_addresses,
+                };
+                let llm = self.llm.as_deref();
+                match run(&self.db, &self.writer, llm, Some(mail), today, tz).await {
+                    Ok(r) if r.lines_read == 0 => {}
+                    Ok(r) => tracing::info!(
+                        lines = r.lines_read,
+                        mentions = r.mentions,
+                        guessed = r.guessed,
+                        "people mentions: sources read"
+                    ),
+                    Err(e) => tracing::warn!(error = %e, "people mentions: run failed"),
+                }
+            }
+        });
+    }
+}
+
 /// Read every source of yesterday and today in `tz` not read before, and record the mentions
 /// in them. Journal entries of older days that reached this store in that window are read
 /// too: ruling 106 gives an older mention its pointer, and the question only asks about
