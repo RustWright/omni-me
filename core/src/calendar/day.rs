@@ -69,12 +69,6 @@ pub struct Day<'a> {
     pub asks: Vec<Ask<'a>>,
 }
 
-impl Day<'_> {
-    pub fn busy_minutes(&self) -> i64 {
-        self.busy.iter().map(|(s, e)| (*e - *s).num_minutes()).sum()
-    }
-}
-
 /// Reads `events` for local `day` in `tz`.
 pub fn read_day<'a>(
     events: &'a [CalendarEvent],
@@ -178,6 +172,11 @@ mod tests {
     use super::super::test_support::*;
     use super::*;
 
+    /// The merged busy time, which these tests check spans against.
+    fn busy_minutes(d: &Day) -> i64 {
+        d.busy.iter().map(|(s, e)| (*e - *s).num_minutes()).sum()
+    }
+
     const DAY: &str = "2026-11-23";
 
     fn day() -> NaiveDate {
@@ -208,7 +207,7 @@ mod tests {
         answers.takes_day.insert("c1".into(), true);
         let d = read_day(&events, &answers, day(), Tz::UTC);
         assert!(d.asks.is_empty());
-        assert_eq!(d.busy_minutes(), 24 * 60);
+        assert_eq!(busy_minutes(&d), 24 * 60);
     }
 
     #[test]
@@ -235,7 +234,7 @@ mod tests {
         ];
         let d = read_day(&events, &Answers::default(), day(), Tz::UTC);
         assert_eq!(d.timed.len(), 2, "the exact duplicate merged");
-        assert_eq!(d.busy_minutes(), 120);
+        assert_eq!(busy_minutes(&d), 120);
         assert_eq!(d.clashes.len(), 1);
         assert_eq!(d.clashes[0].earlier.uid, "a");
         assert_eq!(d.clashes[0].going_to, None);
@@ -281,7 +280,7 @@ mod tests {
             "2026-11-24T03:00:00Z",
         )];
         let d = read_day(&events, &Answers::default(), day(), Tz::UTC);
-        assert_eq!(d.busy_minutes(), 120);
+        assert_eq!(busy_minutes(&d), 120);
     }
 
     #[test]

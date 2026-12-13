@@ -28,13 +28,19 @@ impl Shape {
         let bedtime = clock_time(&config.text_of(ConfigKey::PlanningBedtime))
             .or_else(|| NaiveTime::from_hms_opt(23, 30, 0))
             .unwrap_or(NaiveTime::MIN);
+        let tz = config.user_zone();
+        let morning = routine(db, &config.text_of(ConfigKey::PlanningMorningRoutine)).await;
+        let morning_min = match morning {
+            Some((group, estimated)) => learned_morning(db, &group, tz).await.unwrap_or(estimated),
+            None => 0,
+        };
         Shape {
-            tz: config.user_zone(),
+            tz,
             bedtime,
-            morning_min: routine_minutes(db, &config.text_of(ConfigKey::PlanningMorningRoutine))
-                .await,
-            evening_min: routine_minutes(db, &config.text_of(ConfigKey::PlanningEveningRoutine))
-                .await,
+            morning_min,
+            evening_min: routine(db, &config.text_of(ConfigKey::PlanningEveningRoutine))
+                .await
+                .map_or(0, |(_, estimated)| estimated),
             fallback_hour: config.int_of(ConfigKey::PlanningFallbackHour) as u32,
         }
     }
@@ -46,18 +52,39 @@ impl Shape {
     }
 }
 
-/// The summed item estimates of the routine group named `name`, matched without case. Empty,
-/// unknown or unreadable is zero, so a typo in settings plans a longer day rather than none.
-async fn routine_minutes(db: &Database, name: &str) -> u32 {
+/// Days of mornings the learned length is read over.
+const LEARN_DAYS: i64 = 14;
+
+/// The morning routine's learned length (ruling 114): the median of recent mornings, once
+/// there are enough of them; `None` until then, and the estimates stand in.
+async fn learned_morning(db: &Database, group: &str, tz: Tz) -> Option<u32> {
+    use crate::routine_ticks::{morning_minutes, morning_samples};
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let days: Vec<NaiveDate> = (1..=LEARN_DAYS)
+        .map(|n| today - Duration::days(n))
+        .collect();
+    match morning_samples(db, group, &days, tz).await {
+        Ok(samples) => morning_minutes(&samples),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read past mornings; using the estimates");
+            None
+        }
+    }
+}
+
+/// The routine group named `name`, matched without case: its id, and its summed item
+/// estimates. Empty, unknown or unreadable is `None`, so a typo in settings plans a longer day
+/// rather than none.
+async fn routine(db: &Database, name: &str) -> Option<(String, u32)> {
     let name = name.trim();
     if name.is_empty() {
-        return 0;
+        return None;
     }
     let groups = match crate::db::queries::list_routine_groups(db).await {
         Ok(g) => g,
         Err(e) => {
             tracing::warn!(error = %e, "could not read routine groups; no routine minutes");
-            return 0;
+            return None;
         }
     };
     let Some(group) = groups
@@ -68,16 +95,19 @@ async fn routine_minutes(db: &Database, name: &str) -> u32 {
             routine = name,
             "no routine by that name; no routine minutes"
         );
-        return 0;
+        return None;
     };
     match crate::db::queries::list_routine_items(db, &group.id).await {
-        Ok(items) => items
-            .iter()
-            .map(|i| u32::try_from(i.estimated_duration_min).unwrap_or(0))
-            .sum(),
+        Ok(items) => Some((
+            group.id.clone(),
+            items
+                .iter()
+                .map(|i| u32::try_from(i.estimated_duration_min).unwrap_or(0))
+                .sum(),
+        )),
         Err(e) => {
             tracing::warn!(error = %e, "could not read routine items; no routine minutes");
-            0
+            None
         }
     }
 }

@@ -31,7 +31,9 @@ plan held. For each block or small thing in it that I have not said is done, ask
 whether it is done, moves to another day, or is dropped. Never move anything without my answer: \
 to move one, propose `task.create` with the new `scheduled` day, or `task.update` if it is \
 already a task. Then ask why about each block under \"Ran long or short today\", if any, and \
-record the answers with `block.why`. Do not plan tomorrow; that happens in the morning. End with \
+record the answers with `block.why`. Then ask in one line about the items under \"Routine items \
+with nothing recorded today\", if any: done or skipped, recorded with `routine.complete` or \
+`routine.skip`. Do not plan tomorrow; that happens in the morning. End with \
 one line on the free time tomorrow has.";
 
 const WEEKLY_PROMPT: &str = "Run my weekly plan. Say in two lines how last week went against \

@@ -81,6 +81,9 @@ pub async fn context(db: &Database, config: &ResolvedConfig, now: DateTime<Utc>)
     }
     out.push_str(&past_week(db, tz, today).await);
     out.push_str(&miss_lines(db, tz, today).await);
+    if config.enabled(Feature::Routines) {
+        out.push_str(&unrecorded_routines(db, today).await);
+    }
     out.push_str(&week_ahead(db, config, now, today).await);
     out.push_str(&goal_lines(db, today).await);
     if config.enabled(Feature::Tasks) {
@@ -88,6 +91,28 @@ pub async fn context(db: &Database, config: &ResolvedConfig, now: DateTime<Utc>)
         out.push_str(&waiting_lines(db, config, today).await);
     }
     out
+}
+
+/// Daily routine items with nothing recorded today (ruling 127): the evening asks about them in
+/// one line, so a day he did not journal is not read as one he skipped.
+async fn unrecorded_routines(db: &Database, today: NaiveDate) -> String {
+    match crate::routine_ticks::unevidenced(db, today).await {
+        Ok(items) if !items.is_empty() => {
+            let mut out = String::from("\n\n### Routine items with nothing recorded today");
+            for i in items {
+                out.push_str(&format!(
+                    "\n- {} ({}), item {}",
+                    i.name, i.group_name, i.item_id
+                ));
+            }
+            out
+        }
+        Ok(_) => String::new(),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read today's unrecorded routine items");
+            String::new()
+        }
+    }
 }
 
 /// Most lines each part of "Waiting on the user" lists; past this it says how many more.
