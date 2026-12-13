@@ -370,6 +370,29 @@ async fn read_lines(
 }
 
 /// Each journal entry of `dates`, its lines not read before (ruling 136).
+/// The days of journal saves this store received since `since`, whatever day they belong to:
+/// an entry written offline arrives days after its date. By arrival, not edit time, so a
+/// late entry is caught once on arrival and history is not re-read.
+async fn late_journal_days(db: &Database, since: DateTime<Utc>) -> Result<Vec<NaiveDate>, String> {
+    let mut resp = db
+        .query(
+            "SELECT VALUE aggregate_id FROM events
+             WHERE event_type IN ['journal_entry_created', 'journal_entry_updated']
+               AND received_at >= type::datetime($since)",
+        )
+        .bind(("since", since.to_rfc3339()))
+        .await
+        .map_err(|e| e.to_string())?;
+    let days: Vec<String> = resp.take(0).map_err(|e| e.to_string())?;
+    let mut out: Vec<NaiveDate> = days
+        .iter()
+        .filter_map(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
 async fn read_journal(
     db: &Database,
     writer: &EventWriter,
@@ -789,8 +812,10 @@ pub struct Mailbox<'a> {
 }
 
 /// Read every source of yesterday and today in `tz` not read before, and record the mentions
-/// in them. The window is the evening question's (ruling 106): older sources wait for the
-/// seed import. Without `mail`, email is not read.
+/// in them. Journal entries of older days that reached this store in that window are read
+/// too: ruling 106 gives an older mention its pointer, and the question only asks about
+/// yesterday and today. History before the window waits for the seed import. Without `mail`,
+/// email is not read.
 pub async fn run(
     db: &Database,
     writer: &EventWriter,
@@ -800,11 +825,14 @@ pub async fn run(
     tz: Tz,
 ) -> Result<Report, String> {
     let people = records::everyone(db).await?;
-    let dates = [today - chrono::Duration::days(1), today];
-    let since = dates[0]
+    let window = [today - chrono::Duration::days(1), today];
+    let since = window[0]
         .and_hms_opt(0, 0, 0)
         .and_then(|t| t.and_local_timezone(tz).earliest())
         .map_or_else(Utc::now, |t| t.with_timezone(&Utc));
+    let mut dates = late_journal_days(db, since).await?;
+    dates.retain(|d| !window.contains(d));
+    dates.extend(window);
 
     let mut report = read_journal(db, writer, llm, &people, &dates).await?;
     report += read_tasks(db, writer, llm, &people, since, tz).await?;

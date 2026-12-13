@@ -112,14 +112,25 @@ fn read_pairs(answer: &Value, items: usize, lines: usize) -> Vec<(usize, usize)>
 
 #[derive(SurrealValue)]
 struct State {
+    /// The newest stamp read: what rows from before `read` recorded.
     last_line: Option<String>,
+    /// Every line read, by [`line_key`].
+    read: Option<Vec<String>>,
+}
+
+/// A line's identity: its stamp and text. A time watermark lost a line that synced after a
+/// later one was read, and a second line in the same minute.
+fn line_key(l: &JournalLine) -> String {
+    let line = format!("{} {}", l.at.format("%Y-%m-%d %H:%M"), l.text.trim());
+    format!("{:016x}", crate::people::fnv1a(&line))
 }
 
 /// Create the job's own bookkeeping table. Not synced: it only stops a line being read twice.
 pub async fn init_schema(db: &Database) -> Result<(), String> {
     db.query(
         "DEFINE TABLE IF NOT EXISTS job_journal_ticks SCHEMAFULL;
-         DEFINE FIELD IF NOT EXISTS last_line ON job_journal_ticks TYPE option<string>;",
+         DEFINE FIELD IF NOT EXISTS last_line ON job_journal_ticks TYPE option<string>;
+         DEFINE FIELD IF NOT EXISTS read ON job_journal_ticks TYPE option<array<string>>;",
     )
     .await
     .and_then(|r| r.check())
@@ -136,9 +147,9 @@ pub struct Report {
 
 /// Read the stamped lines of `dates` not read before, and tick what they report.
 ///
-/// A line is read once: the watermark moves past it whether or not it ticked anything, so an
-/// inferred tick he undoes is never ticked again from the same line. A model failure leaves the
-/// watermark where it was, so the lines are read on the next run.
+/// A line is read once: it is recorded read whether or not it ticked anything, so an inferred
+/// tick he undoes is never ticked again from the same line. A model failure records nothing,
+/// so the lines are read on the next run.
 pub async fn run(
     db: &Database,
     writer: &EventWriter,
@@ -156,7 +167,7 @@ pub async fn run(
         let mut resp = db
             .query(
                 "SELECT VALUE raw_text FROM journal_entries WHERE date = $d;
-                 SELECT last_line FROM type::record('job_journal_ticks', $d);
+                 SELECT last_line, read FROM type::record('job_journal_ticks', $d);
                  SELECT VALUE item_id FROM routine_completions WHERE date = $d;",
             )
             .bind(("d", key.clone()))
@@ -165,16 +176,32 @@ pub async fn run(
         let bodies: Vec<String> = resp.take(0).map_err(|e| e.to_string())?;
         let state: Vec<State> = resp.take(1).map_err(|e| e.to_string())?;
         let done: Vec<String> = resp.take(2).map_err(|e| e.to_string())?;
-        let watermark = state
-            .into_iter()
-            .next()
-            .and_then(|s| s.last_line)
-            .and_then(|s| NaiveDateTime::parse_from_str(&s, "%Y-%m-%d %H:%M").ok());
-
-        let lines: Vec<JournalLine> = bodies
+        let state = state.into_iter().next();
+        let all: Vec<JournalLine> = bodies
             .iter()
             .flat_map(|b| stamped_lines(b.as_str()))
-            .filter(|l| watermark.is_none_or(|w| l.at > w))
+            .collect();
+        let mut read: BTreeSet<String> = match state {
+            Some(State {
+                read: Some(read), ..
+            }) => read.into_iter().collect(),
+            // A row from before `read`: what its watermark covered counts as read, so an
+            // undone tick is not ticked again from those lines.
+            Some(State {
+                last_line: Some(w), ..
+            }) => match NaiveDateTime::parse_from_str(&w, "%Y-%m-%d %H:%M") {
+                Ok(w) => all.iter().filter(|l| l.at <= w).map(line_key).collect(),
+                Err(_) => BTreeSet::new(),
+            },
+            _ => BTreeSet::new(),
+        };
+        let mut fresh = BTreeSet::new();
+        let lines: Vec<JournalLine> = all
+            .into_iter()
+            .filter(|l| {
+                let k = line_key(l);
+                !read.contains(&k) && fresh.insert(k)
+            })
             .collect();
         let Some(newest) = lines.iter().map(|l| l.at).max() else {
             continue;
@@ -196,9 +223,11 @@ pub async fn run(
             }
         }
         report.lines_read += lines.len();
-        db.query("UPSERT type::record('job_journal_ticks', $d) SET last_line = $at")
+        read.extend(fresh);
+        db.query("UPSERT type::record('job_journal_ticks', $d) SET last_line = $at, read = $read")
             .bind(("d", key))
             .bind(("at", newest.format("%Y-%m-%d %H:%M").to_string()))
+            .bind(("read", read.into_iter().collect::<Vec<_>>()))
             .await
             .and_then(|r| r.check())
             .map_err(|e| e.to_string())?;

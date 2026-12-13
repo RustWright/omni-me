@@ -90,8 +90,8 @@ struct Shown {
 }
 
 /// The pending reminders to cancel, and the wanted ones to schedule. A pending one stays only
-/// while a wanted one has its id and title. Outside `apply`, which only a phone compiles, so
-/// it can be tested.
+/// while a wanted one has its id, title and body: a re-plan can move a block's end and keep
+/// the rest. Outside `apply`, which only a phone compiles, so it can be tested.
 #[cfg_attr(not(mobile), allow(dead_code))]
 fn diff<'a>(
     pending: &std::collections::HashMap<i32, Shown>,
@@ -103,9 +103,11 @@ fn diff<'a>(
     let mut stale: Vec<i32> = pending
         .iter()
         .filter(|(id, shown)| {
-            !wanted
-                .iter()
-                .any(|w| w.id == **id && shown.title.as_deref() == Some(w.title.as_str()))
+            !wanted.iter().any(|w| {
+                w.id == **id
+                    && shown.title.as_deref() == Some(w.title.as_str())
+                    && shown.body.as_deref() == Some(w.body.as_str())
+            })
         })
         .map(|(id, _)| *id)
         .collect();
@@ -118,7 +120,7 @@ fn diff<'a>(
 }
 
 /// Brings the scheduled notifications in line with `wanted`: cancels any not wanted or whose
-/// title changed, schedules any missing.
+/// title or times changed, schedules any missing.
 #[cfg(mobile)]
 fn apply(
     app: &tauri::AppHandle,

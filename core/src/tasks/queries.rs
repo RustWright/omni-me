@@ -88,11 +88,13 @@ pub async fn taken_over(
         .check()?;
     let rows: Vec<TakenOver> = resp.take(0)?;
     let cut: Vec<String> = resp.take(1)?;
-    let prefix = project.map(|p| format!("{p}-"));
+    // Ids are `<slug>-NNNN` and slugs hold hyphens, so a prefix match would let `garden` claim
+    // `garden-shed-0001`: the slug is everything before the last hyphen.
+    let slug_of = |id: &str| id.rsplit_once('-').map(|(slug, _)| slug.to_string());
     Ok(rows
         .into_iter()
         .filter(|r| !cut.contains(&r.hub_id))
-        .filter(|r| prefix.as_deref().is_none_or(|p| r.hub_id.starts_with(p)))
+        .filter(|r| project.is_none_or(|p| slug_of(&r.hub_id).as_deref() == Some(p)))
         .collect())
 }
 
