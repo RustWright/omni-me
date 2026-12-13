@@ -611,7 +611,9 @@ mod tests {
             "server",
         );
         db.query(
-            "CREATE routine_items:a SET group_id = 'g', name = 'Meditation',
+            "CREATE routine_groups:g SET name = 'Morning', frequency = 'daily', order_num = 0,
+                 removed = false, created_at = time::now(), updated_at = time::now();
+             CREATE routine_items:a SET group_id = 'g', name = 'Meditation',
                  estimated_duration_min = 15, order_num = 0, removed = false;
              CREATE journal_entries:d SET journal_id = 'j', date = '2026-11-06',
                  raw_text = '⟦2026-11-06 09:00 EST⟧Coffee',
