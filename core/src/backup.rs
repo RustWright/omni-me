@@ -27,8 +27,12 @@ const KEEP: &str = "30d";
 const WARN_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// Blobs downloaded and re-hashed each night, so the backup is proven readable, not assumed.
 const RESTORE_SAMPLE: usize = 3;
-/// A database export under this fraction of the previous one is refused as truncated.
+/// A database export under this fraction of the last accepted one is held as suspicious.
 const MIN_EXPORT_RATIO: f64 = 0.5;
+/// How far back the nightly runs are read for tonight's upload and the accepted reference.
+const HISTORY_DAYS: i64 = 45;
+/// The count a held export's run carries, so it never becomes the reference itself.
+const HELD: &str = "export_held_against";
 
 const SECRET_KEYS: [&str; 5] = [
     "backup_endpoint",
@@ -400,24 +404,92 @@ fn env_dump() -> String {
 
 #[derive(Debug, Default)]
 struct NightlyPass {
-    counts: BTreeMap<String, u64>,
     over_size: Option<u64>,
+    /// The accepted export's size, when tonight's came in under half of it unexplained.
+    held_against: Option<u64>,
 }
 
+/// The last export the nightly pass accepted: its size and when its run ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Reference {
+    bytes: u64,
+    at: chrono::DateTime<Utc>,
+}
+
+/// From the nightly runs, newest first: whether one today already uploaded an export (any
+/// outcome counts: "done tonight" means an upload happened), and the last accepted export.
+fn nightly_state(
+    runs: &[crate::jobs::runs::RunRecord],
+    today: chrono::NaiveDate,
+) -> (bool, Option<Reference>) {
+    let uploaded = |r: &&crate::jobs::runs::RunRecord| {
+        r.subject == SUBJECT_NIGHTLY && r.counts.contains_key("db_export_bytes")
+    };
+    let done = runs
+        .iter()
+        .filter(uploaded)
+        .any(|r| r.ended_at.date_naive() == today);
+    let reference = runs
+        .iter()
+        .filter(uploaded)
+        .find(|r| !r.counts.contains_key(HELD))
+        .map(|r| Reference {
+            bytes: r.counts["db_export_bytes"],
+            at: r.ended_at,
+        });
+    (done, reference)
+}
+
+/// Whether an export of `bytes` is held against `reference`: under half of it, and no wipe
+/// of his since the reference explains the drop.
+fn held_against(bytes: u64, reference: Option<Reference>, wiped_since: bool) -> Option<u64> {
+    let reference = reference?;
+    ((bytes as f64) < reference.bytes as f64 * MIN_EXPORT_RATIO && !wiped_since)
+        .then_some(reference.bytes)
+}
+
+/// Whether a data wipe was recorded after `at`.
+async fn wiped_since(db: &Database, at: chrono::DateTime<Utc>) -> Result<bool, String> {
+    let mut resp = db
+        .query(
+            "SELECT VALUE meta::id(id) FROM events
+             WHERE event_type = 'data_wiped' AND timestamp > type::datetime($at) LIMIT 1",
+        )
+        .bind(("at", at.to_rfc3339()))
+        .await
+        .map_err(|e| format!("wipe lookup: {e}"))?;
+    let ids: Vec<String> = resp.take(0).map_err(|e| format!("wipe lookup: {e}"))?;
+    Ok(!ids.is_empty())
+}
+
+/// Tonight's pass. `counts` is filled as it goes, so a pass that fails after its upload still
+/// records the upload, and the nightly does not run again tonight.
 async fn nightly(
     rc: &Rclone,
     cfg: &BackupConfig,
     db: &Database,
     paths: &BackupPaths,
     sample_from: &[String],
-    last_export: Option<u64>,
+    reference: Option<Reference>,
+    counts: &mut BTreeMap<String, u64>,
 ) -> Result<NightlyPass, String> {
     let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
     let (staging, s) = (paths.staging.clone(), stamp.clone());
     let dir = tokio::task::spawn_blocking(move || fresh_stamp_dir(&staging, &s))
         .await
         .map_err(|e| format!("staging task: {e}"))??;
-    let result = nightly_in(rc, cfg, db, paths, sample_from, last_export, &stamp, &dir).await;
+    let result = nightly_in(
+        rc,
+        cfg,
+        db,
+        paths,
+        sample_from,
+        reference,
+        &stamp,
+        &dir,
+        counts,
+    )
+    .await;
     let _ = tokio::fs::remove_dir_all(&dir).await;
     result
 }
@@ -456,13 +528,14 @@ async fn nightly_in(
     db: &Database,
     paths: &BackupPaths,
     sample_from: &[String],
-    last_export: Option<u64>,
+    reference: Option<Reference>,
     stamp: &str,
     dir: &Path,
+    counts: &mut BTreeMap<String, u64>,
 ) -> Result<NightlyPass, String> {
-    let mut counts = BTreeMap::new();
-
-    // The database, checked by size and not by the export's success alone.
+    // The database, checked by size and not by the export's success alone. A shrink is
+    // uploaded all the same: refusing it left the last accepted export the only one, and every
+    // night after compared against it and was refused too.
     let raw = dir.join("db.surql");
     db.export(&raw)
         .await
@@ -474,13 +547,11 @@ async fn nightly_in(
     if raw_bytes == 0 {
         return Err("database export is empty".into());
     }
-    if let Some(prev) = last_export
-        && (raw_bytes as f64) < prev as f64 * MIN_EXPORT_RATIO
-    {
-        return Err(format!(
-            "database export is {raw_bytes} bytes, under half the previous {prev}; not uploaded"
-        ));
-    }
+    let wiped = match reference {
+        Some(r) => wiped_since(db, r.at).await?,
+        None => false,
+    };
+    let held = held_against(raw_bytes, reference, wiped);
     let gz = dir.join(format!("{stamp}.surql.gz"));
     let (raw2, gz2) = (raw.clone(), gz.clone());
     let gz_bytes = tokio::task::spawn_blocking(move || gzip(&raw2, &gz2))
@@ -491,6 +562,12 @@ async fn nightly_in(
     let db_dst = format!("db:{stamp}.surql.gz");
     rc.run(&["copyto", gz_arg.as_str(), db_dst.as_str()])
         .await?;
+    // Recorded the moment it is up: this is what makes tonight done.
+    counts.insert("db_export_bytes".into(), raw_bytes);
+    counts.insert("db_export_gz_bytes".into(), gz_bytes);
+    if let Some(reference) = held {
+        counts.insert(HELD.into(), reference);
+    }
     // Round trip: the export must come back through the crypt layer byte for byte.
     let back = dir.join("db-roundtrip.gz");
     let back_arg = back.to_string_lossy().into_owned();
@@ -504,8 +581,6 @@ async fn nightly_in(
     if !same {
         return Err("database export did not round-trip through the backup unchanged".into());
     }
-    counts.insert("db_export_bytes".into(), raw_bytes);
-    counts.insert("db_export_gz_bytes".into(), gz_bytes);
 
     // Config: credentials, the app's state files, and the deploy settings.
     let cfg_dir = dir.join("config");
@@ -533,8 +608,11 @@ async fn nightly_in(
         .await?;
     counts.insert("config_files".into(), files + 1);
 
-    // Pruning runs only after tonight's copies are safely up.
-    rc.run(&["delete", "db:", "--min-age", KEEP]).await?;
+    // Pruning runs only after tonight's copies are safely up. A held shrink keeps every older
+    // export until an export is back over half, or a wipe of his explains the drop.
+    if held.is_none() {
+        rc.run(&["delete", "db:", "--min-age", KEEP]).await?;
+    }
     rc.run(&["delete", "config:", "--min-age", KEEP, "--rmdirs"])
         .await?;
 
@@ -569,8 +647,8 @@ async fn nightly_in(
         .ok_or_else(|| format!("rclone size --json had no bytes field: {}", size.trim()))?;
     counts.insert("bucket_bytes".into(), bytes);
     Ok(NightlyPass {
-        counts,
         over_size: (bytes > WARN_BYTES).then_some(bytes),
+        held_against: held,
     })
 }
 
@@ -660,45 +738,66 @@ impl BackupJob {
         run.counts = counts;
         self.record(run).await;
 
-        let last = match self.runs.last_success(JOB, SUBJECT_NIGHTLY).await {
-            Ok(last) => last,
+        let history = match self
+            .runs
+            .since(JOB, Utc::now() - chrono::Duration::days(HISTORY_DAYS))
+            .await
+        {
+            Ok(runs) => runs,
             Err(e) => {
                 tracing::warn!(error = %e, "backup: nightly history unreadable; running it");
-                None
+                Vec::new()
             }
         };
-        if last
-            .as_ref()
-            .is_some_and(|r| r.ended_at.date_naive() == Utc::now().date_naive())
-        {
+        let (done, reference) = nightly_state(&history, Utc::now().date_naive());
+        if done {
             return;
         }
-        let last_export = last.and_then(|r| r.counts.get("db_export_bytes").copied());
         let started = Utc::now();
-        let (outcome, counts) =
-            match nightly(&rc, &self.cfg, &self.db, &self.paths, &sample, last_export).await {
-                Ok(pass) => match pass.over_size {
-                    Some(bytes) => (
-                        RunOutcome::NeedsUser {
-                            reason: format!(
-                                "the backup bucket holds {:.1} GB, near the free 10 GB",
-                                bytes as f64 / 1e9
-                            ),
-                        },
-                        pass.counts,
-                    ),
-                    None => (RunOutcome::Success, pass.counts),
-                },
-                Err(e) => {
-                    tracing::error!(error = %e, "backup: nightly pass failed");
-                    (
-                        RunOutcome::Failure {
-                            error: bounded_detail(&e),
-                        },
-                        BTreeMap::new(),
-                    )
+        let mut counts = BTreeMap::new();
+        let pass = nightly(
+            &rc,
+            &self.cfg,
+            &self.db,
+            &self.paths,
+            &sample,
+            reference,
+            &mut counts,
+        )
+        .await;
+        let outcome = match pass {
+            Ok(pass) => {
+                let mut asks = Vec::new();
+                if let Some(held) = pass.held_against {
+                    asks.push(format!(
+                        "tonight's database export is {:.0} MB, under half the last accepted \
+                         {:.0} MB, and no wipe explains it. It was uploaded; older exports are \
+                         kept until an export is back over half",
+                        counts["db_export_bytes"] as f64 / 1e6,
+                        held as f64 / 1e6
+                    ));
                 }
-            };
+                if let Some(bytes) = pass.over_size {
+                    asks.push(format!(
+                        "the backup bucket holds {:.1} GB, near the free 10 GB",
+                        bytes as f64 / 1e9
+                    ));
+                }
+                if asks.is_empty() {
+                    RunOutcome::Success
+                } else {
+                    RunOutcome::NeedsUser {
+                        reason: asks.join("; "),
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "backup: nightly pass failed");
+                RunOutcome::Failure {
+                    error: bounded_detail(&e),
+                }
+            }
+        };
         tracing::info!(?counts, "backup: nightly pass");
         let mut run = RunRecord::new(JOB, SUBJECT_NIGHTLY, started, Utc::now(), outcome);
         run.counts = counts;
@@ -820,5 +919,93 @@ mod tests {
             let mode = std::fs::metadata(&new).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o700);
         }
+    }
+
+    fn nightly_run(
+        ended: &str,
+        outcome: RunOutcome,
+        counts: &[(&str, u64)],
+    ) -> crate::jobs::runs::RunRecord {
+        let at = chrono::DateTime::parse_from_rfc3339(ended)
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut run = crate::jobs::runs::RunRecord::new(JOB, SUBJECT_NIGHTLY, at, at, outcome);
+        run.counts = counts.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        run
+    }
+
+    #[test]
+    fn a_night_is_done_once_an_export_is_up_whatever_the_outcome() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        let asked = nightly_run(
+            "2026-12-13T03:00:00Z",
+            RunOutcome::NeedsUser {
+                reason: "bucket".into(),
+            },
+            &[("db_export_bytes", 100)],
+        );
+        assert!(
+            nightly_state(&[asked], today).0,
+            "a NeedsUser upload repeated hourly"
+        );
+
+        let failed_before_upload = nightly_run(
+            "2026-12-13T03:00:00Z",
+            RunOutcome::Failure {
+                error: "export".into(),
+            },
+            &[],
+        );
+        assert!(
+            !nightly_state(&[failed_before_upload], today).0,
+            "nothing reached the backup, so tonight is not done"
+        );
+    }
+
+    #[test]
+    fn a_held_export_is_never_the_reference() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        // Newest first, as `RunStore::since` returns them.
+        let runs = [
+            nightly_run(
+                "2026-12-12T03:00:00Z",
+                RunOutcome::NeedsUser {
+                    reason: "held".into(),
+                },
+                &[("db_export_bytes", 40), (HELD, 100)],
+            ),
+            nightly_run(
+                "2026-12-11T03:00:00Z",
+                RunOutcome::Success,
+                &[("db_export_bytes", 100)],
+            ),
+        ];
+        let (done, reference) = nightly_state(&runs, today);
+        assert!(!done);
+        assert_eq!(reference.map(|r| r.bytes), Some(100));
+    }
+
+    #[test]
+    fn a_shrink_is_held_unless_his_wipe_explains_it() {
+        let reference = Some(Reference {
+            bytes: 100,
+            at: Utc::now(),
+        });
+        assert_eq!(held_against(40, reference, false), Some(100));
+        assert_eq!(
+            held_against(40, reference, true),
+            None,
+            "his wipe explains it"
+        );
+        assert_eq!(
+            held_against(60, reference, false),
+            None,
+            "over half is normal"
+        );
+        assert_eq!(
+            held_against(1, None, false),
+            None,
+            "nothing to compare with"
+        );
     }
 }

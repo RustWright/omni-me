@@ -13,8 +13,13 @@ backup carries everything a rebuild of the server needs, to an object store outs
 | `config/` | `credentials.toml`, the state directory, and the `OMNI_*` settings | nightly, 30 kept | 7 days |
 
 The export is the same `export` the wipe snapshot takes, so it covers every table, including
-server state that is not an event, and a restore is an import rather than a replay. It is refused
-when it comes out under half the previous night's size.
+server state that is not an event, and a restore is an import rather than a replay. It is always
+uploaded. One under half the last accepted export, with no data wipe since to explain it, is held:
+the run asks for a look, and no export is pruned until one comes back over half or a wipe explains
+the drop. Refusing it instead left every later night compared against the old size and refused too,
+so no export reached the backup at all. The nightly pass counts as done once a run uploads its
+export, whatever its outcome; counting only successes repeated the whole pass every hour after a
+NeedsUser or a late failure.
 
 The job is `core/src/backup.rs` (feature `backup`, enabled by the server), configured by secrets:
 `backup_endpoint` (https only), `backup_access_key_id`, `backup_secret_access_key`, `backup_bucket`,
