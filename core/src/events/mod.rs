@@ -3,6 +3,8 @@ mod auto_import_projection;
 mod beliefs_projection;
 mod budget_projection;
 mod config_projection;
+#[cfg(test)]
+mod corpus_tests;
 mod documents_projection;
 #[cfg(test)]
 mod edit_time_tests;
