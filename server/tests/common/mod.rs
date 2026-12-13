@@ -115,6 +115,15 @@ pub async fn start_full_server_with_auth(
     (url, handle)
 }
 
+/// [`start_full_server_with_auth`], also returning the server's database to seed it.
+pub async fn start_full_server_with_auth_and_db(
+    auth_token: &str,
+) -> (String, db::Database, tokio::task::JoinHandle<()>) {
+    let (url, db, _blobs, handle) =
+        boot_full_server(None, Some(auth_token.to_string()), None, null()).await;
+    (url, db, handle)
+}
+
 /// As [`start_full_server`], also returning the server's database so a test can
 /// check what the server itself projected.
 pub async fn start_full_server_with_db() -> (String, db::Database, tokio::task::JoinHandle<()>) {
