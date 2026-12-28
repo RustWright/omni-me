@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use surrealdb::types::SurrealValue;
 
 use crate::db::Database;
 
@@ -504,6 +505,47 @@ fn is_complete(raw_text: &str, required: &[&str]) -> bool {
     }
 
     found.iter().all(|&b| b)
+}
+
+/// Re-judge every journal entry's `complete` against `required`, after the journal's
+/// declaration changed. Returns how many rows flipped.
+/// `complete` is derived, so it carries no LWW stamp: the next body event recomputes it anyway.
+pub(crate) async fn recompute_journal_completeness(
+    db: &Database,
+    required: &[&str],
+) -> Result<usize, EventError> {
+    #[derive(SurrealValue)]
+    struct Row {
+        id: String,
+        raw_text: String,
+        complete: bool,
+    }
+
+    let mut resp = db
+        .query("SELECT meta::id(id) AS id, raw_text, complete FROM journal_entries")
+        .await?;
+    let rows: Vec<Row> = resp.take(0)?;
+
+    let (mut now_complete, mut now_incomplete) = (Vec::new(), Vec::new());
+    for row in rows {
+        match (row.complete, is_complete(&row.raw_text, required)) {
+            (false, true) => now_complete.push(row.id),
+            (true, false) => now_incomplete.push(row.id),
+            _ => {}
+        }
+    }
+
+    for (ids, value) in [(&now_complete, true), (&now_incomplete, false)] {
+        if ids.is_empty() {
+            continue;
+        }
+        db.query("UPDATE journal_entries SET complete = $value WHERE meta::id(id) IN $ids")
+            .bind(("value", value))
+            .bind(("ids", ids.clone()))
+            .await?
+            .check()?;
+    }
+    Ok(now_complete.len() + now_incomplete.len())
 }
 
 #[cfg(test)]

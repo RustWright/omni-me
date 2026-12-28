@@ -870,7 +870,15 @@ fn App() -> Element {
         let mut note = block_start_note.0;
         spawn(async move {
             while rx.next().await.is_some() {
-                let outcome = match bridge::invoke_take_block_start().await {
+                // A first launch that rebuilds outlasts `invoke`'s boot retry; the backend is
+                // still starting, so keep waiting rather than surface its refusal on Plan.
+                let taken = loop {
+                    match bridge::invoke_take_block_start().await {
+                        Err(e) if e.contains("state not managed") => timer::sleep_ms(1_000).await,
+                        other => break other,
+                    }
+                };
+                let outcome = match taken {
                     Ok(None) => continue,
                     Ok(Some(b)) => Ok(b),
                     Err(e) => Err(e),

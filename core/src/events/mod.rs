@@ -41,7 +41,7 @@ pub use record_type_projection::{
 };
 pub use retention_projection::RetentionProjection;
 pub use routines_projection::RoutinesProjection;
-pub use store::{Event, EventError, EventStore, NewEvent, SurrealEventStore};
+pub use store::{DEFAULT_AUTHORED_AT, Event, EventError, EventStore, NewEvent, SurrealEventStore};
 pub use tasks_projection::{TasksProjection, TimerState, TimerStep};
 pub use types::*;
 pub use writer::{EventWriter, WriteError, feature_off_message};

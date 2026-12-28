@@ -63,6 +63,11 @@ impl Event {
     }
 }
 
+/// Authoring time for a value a device fills in by default rather than by choice. Every
+/// last-write-wins guard compares authoring time, so a default dated here loses to any real
+/// write, whichever device or order it arrives from.
+pub const DEFAULT_AUTHORED_AT: DateTime<Utc> = DateTime::UNIX_EPOCH;
+
 /// An event to be appended — supply an ID to preserve it, or leave as None to auto-generate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewEvent {

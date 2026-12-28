@@ -638,7 +638,12 @@ pub fn run() {
                         ConfigKey::AssistantCheckInTimezone,
                         Some(tz),
                     ) {
-                        Ok(event) => writer.append_new(event).await.map_err(|e| e.to_string()),
+                        // A default, stamped before the first pull: dated so any zone set
+                        // on purpose, on any device, outranks it.
+                        Ok(mut event) => {
+                            event.timestamp = omni_me_core::events::DEFAULT_AUTHORED_AT;
+                            writer.append_new(event).await.map_err(|e| e.to_string())
+                        }
                         Err(e) => Err(e.to_string()),
                     };
                     if let Err(e) = stamped {

@@ -18,6 +18,9 @@ pub async fn auto_close_stale_journals(
     writer: &EventWriter,
     today: NaiveDate,
 ) -> Result<usize, AutoCloseError> {
+    if !crate::events::journal_record_type(db).await.auto_close {
+        return Ok(0);
+    }
     let yesterday = today
         .pred_opt()
         .ok_or(AutoCloseError::DateOutOfRange)?
@@ -226,5 +229,50 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(second, 1, "late-filled entry closes on next tick");
+    }
+
+    #[tokio::test]
+    async fn a_declaration_with_auto_close_off_closes_nothing() {
+        use crate::events::RecordTypeProjection;
+        use crate::record_type::RecordType;
+
+        let db = test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![Box::new(RecordTypeProjection), Box::new(NotesProjection)],
+        );
+        runner.init_all().await.unwrap();
+        let writer = test_writer(&store, &runner);
+
+        // The reflective shape with auto-close switched off: entries still complete.
+        let manual = RecordType {
+            auto_close: false,
+            ..RecordType::journal_reflective()
+        };
+        let declared = store
+            .append(NewEvent::record_type_declared("d1", manual).unwrap())
+            .await
+            .unwrap();
+        runner.apply_events(&[declared]).await.unwrap();
+
+        let body = "homework_for_life: a\ngrateful_for: b\nlearnt_today: c";
+        seed_journal(&store, &runner, "2026-04-17", body).await;
+        let apr17 = queries::get_journal_by_date(&db, "2026-04-17")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            apr17.complete,
+            "guard the guard: the entry must be closable"
+        );
+
+        let closed = auto_close_stale_journals(&db, &writer, ymd(2026, 4, 19))
+            .await
+            .unwrap();
+        assert_eq!(
+            closed, 0,
+            "auto_close = false must leave complete days open"
+        );
     }
 }

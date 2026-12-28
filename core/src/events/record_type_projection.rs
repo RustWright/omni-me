@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use crate::db::Database;
 use crate::record_type::RecordType;
 
+use super::notes_projection::recompute_journal_completeness;
 use super::projection::Projection;
 use super::store::{Event, EventError};
 use super::types::RecordTypeDeclaredPayload;
@@ -27,7 +28,8 @@ impl Projection for RecordTypeProjection {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: a declaration re-judges journal completeness; the replay heals stale flags.
+        2
     }
 
     async fn init_schema(&self, db: &Database) -> Result<(), EventError> {
@@ -111,6 +113,19 @@ impl RecordTypeProjection {
         .await?
         .check()?;
 
+        // `complete` is judged by the declaration in force, not the one in force when each
+        // entry happened to be projected: arrival order differs per device, so that answer
+        // diverged between devices. Writes `NotesProjection`'s table, which registers after this.
+        if parsed.record_type.name == crate::record_type::JOURNAL {
+            let required = parsed.record_type.required_keys();
+            match recompute_journal_completeness(db, &required).await {
+                Ok(n) if n > 0 => tracing::info!(flipped = n, "journal completeness re-judged"),
+                Ok(_) => {}
+                // A host without the notes projection has no such table: nothing to re-judge.
+                Err(e) => tracing::warn!(error = %e, "could not re-judge journal completeness"),
+            }
+        }
+
         Ok(())
     }
 }
@@ -191,20 +206,20 @@ pub async fn seed_journal_record_type(
         "declaring the journal record type for the first time"
     );
 
-    writer
-        .append_new(
-            super::store::NewEvent::record_type_declared(writer.device_id(), preset.clone())
-                .map_err(|e| {
-                    EventError::Validation(format!("could not build the declaration event: {e}"))
-                })?,
-        )
-        .await
-        .map_err(|e| match e {
-            super::writer::WriteError::Event(e) => e,
-            // `record_type_declared` is deliberately unowned, so the guard can
-            // never refuse it — see `only_the_four_app_level_events_are_unowned`.
-            other => EventError::Validation(other.to_string()),
+    let mut seed = super::store::NewEvent::record_type_declared(writer.device_id(), preset.clone())
+        .map_err(|e| {
+            EventError::Validation(format!("could not build the declaration event: {e}"))
         })?;
+    // Dated before any real declaration, so a default never outranks a shape someone chose:
+    // a fresh install seeds before its first pull. A device with entries outranks a blank one.
+    seed.timestamp = super::store::DEFAULT_AUTHORED_AT
+        + chrono::Duration::seconds(i64::from(!existing.is_empty()));
+    writer.append_new(seed).await.map_err(|e| match e {
+        super::writer::WriteError::Event(e) => e,
+        // `record_type_declared` is deliberately unowned, so the guard can
+        // never refuse it — see `only_the_four_app_level_events_are_unowned`.
+        other => EventError::Validation(other.to_string()),
+    })?;
 
     Ok(Some(preset))
 }
@@ -368,10 +383,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_declaration_applies_to_later_events_and_not_earlier_ones() {
-        // Replay ordering is the whole reason `RecordTypeProjection` registers ahead
-        // of `NotesProjection`. An entry written before a shape change keeps the
-        // answer its own shape gave it until something re-applies it.
+    async fn a_declaration_re_judges_entries_projected_before_it() {
+        // Arrival order differs per device: an entry projected before the declaration must
+        // end up with the answer it gets when projected after it, on every device.
         let db = test_db().await;
         let store = SurrealEventStore::new(db.clone());
         let runner = ProjectionRunner::new(
@@ -381,52 +395,210 @@ mod tests {
         runner.init_all().await.unwrap();
 
         let raw = "---\nmood: 7\n---\nbody";
-        let mut events = vec![
-            store
-                .append(journal_event("2026-05-01", raw))
-                .await
-                .unwrap(),
-        ];
+        let first = store
+            .append(journal_event("2026-05-01", raw))
+            .await
+            .unwrap();
+        runner.apply_events(&[first]).await.unwrap();
+        assert!(
+            !complete_on(&db, "2026-05-01").await,
+            "guard the guard: under the fallback shape `mood` alone is incomplete"
+        );
 
         // Now declare `mood` required, and write the same shape on a later date.
         let mood_type = RecordType {
             properties: vec![PropertyDecl::required_text("mood", "Mood")],
             ..RecordType::journal_minimal()
         };
-        events.push(
-            store
-                .append(NewEvent::record_type_declared("d1", mood_type).unwrap())
-                .await
-                .unwrap(),
-        );
-        events.push(
-            store
-                .append(journal_event("2026-05-02", raw))
-                .await
-                .unwrap(),
-        );
-        runner.apply_events(&events).await.unwrap();
+        let declared = store
+            .append(NewEvent::record_type_declared("d1", mood_type.clone()).unwrap())
+            .await
+            .unwrap();
+        runner.apply_events(&[declared]).await.unwrap();
+        let second = store
+            .append(journal_event("2026-05-02", raw))
+            .await
+            .unwrap();
+        runner.apply_events(&[second]).await.unwrap();
 
-        let complete_on = |date: &'static str| {
-            let db = db.clone();
-            async move {
-                let mut resp = db
-                    .query("SELECT complete FROM type::record('journal_entries', $date)")
-                    .bind(("date", date.to_string()))
-                    .await
-                    .unwrap();
-                let complete: Option<bool> = resp.take("complete").unwrap();
-                complete.unwrap()
-            }
+        assert!(
+            complete_on(&db, "2026-05-01").await,
+            "an entry projected before the declaration is re-judged by it"
+        );
+        assert!(complete_on(&db, "2026-05-02").await);
+
+        // And back: a stricter shape takes completeness away again.
+        let stricter = RecordType {
+            properties: vec![
+                PropertyDecl::required_text("mood", "Mood"),
+                PropertyDecl::required_text("sleep", "Sleep"),
+            ],
+            ..mood_type
         };
+        let declared = store
+            .append(NewEvent::record_type_declared("d1", stricter).unwrap())
+            .await
+            .unwrap();
+        runner.apply_events(&[declared]).await.unwrap();
+        assert!(!complete_on(&db, "2026-05-01").await);
+        assert!(!complete_on(&db, "2026-05-02").await);
+    }
 
-        assert!(
-            !complete_on("2026-05-01").await,
-            "an entry applied before the declaration is judged by the shape then in force"
+    async fn complete_on(db: &crate::db::Database, date: &str) -> bool {
+        let mut resp = db
+            .query("SELECT complete FROM type::record('journal_entries', $date)")
+            .bind(("date", date.to_string()))
+            .await
+            .unwrap();
+        let complete: Option<bool> = resp.take("complete").unwrap();
+        complete.unwrap()
+    }
+
+    /// What a fresh install does: it seeds before its first pull, then pulls
+    /// entries and the real declaration. The real one must win, and judge every entry.
+    #[tokio::test]
+    async fn a_fresh_install_ends_on_the_pulled_declaration_whatever_it_seeded() {
+        let db = test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![Box::new(RecordTypeProjection), Box::new(NotesProjection)],
         );
+        runner.init_all().await.unwrap();
+
+        // Empty store: the seed picks minimal.
+        let seeded = seed_journal_record_type(&db, &test_writer(&store, &runner))
+            .await
+            .unwrap()
+            .expect("a fresh log must be seeded");
+        assert_eq!(seeded, RecordType::journal_minimal());
+
+        // The pull: entries first (projected under minimal, so none complete), then the
+        // declaration another device made months ago.
+        let entries = journal_corpus();
+        let mut pulled = Vec::new();
+        for (date, raw) in &entries {
+            pulled.push(store.append(journal_event(date, raw)).await.unwrap());
+        }
+        runner.apply_events(&pulled).await.unwrap();
         assert!(
-            complete_on("2026-05-02").await,
-            "an entry applied after the declaration is judged by the new shape"
+            !complete_on(&db, entries[0].0).await,
+            "guard the guard: under minimal nothing is complete"
+        );
+
+        let mut real =
+            NewEvent::record_type_declared("phone", RecordType::journal_reflective()).unwrap();
+        real.timestamp = chrono::DateTime::parse_from_rfc3339("2026-09-07T10:54:29Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let real = store.append(real).await.unwrap();
+        runner.apply_events(&[real]).await.unwrap();
+
+        assert_eq!(
+            journal_record_type(&db).await,
+            RecordType::journal_reflective(),
+            "a real declaration outranks a seeded default, however late it arrives"
+        );
+        // The same answers a device that had the declaration all along gives.
+        let expected = replay_completeness(Some(RecordType::journal_reflective())).await;
+        for (date, complete) in expected {
+            assert_eq!(complete_on(&db, &date).await, complete, "{date}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_seed_is_dated_as_a_default() {
+        let db = test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![Box::new(RecordTypeProjection), Box::new(NotesProjection)],
+        );
+        runner.init_all().await.unwrap();
+
+        seed_journal_record_type(&db, &test_writer(&store, &runner))
+            .await
+            .unwrap();
+        let mut resp = db
+            .query("SELECT VALUE <string> timestamp FROM events WHERE event_type = 'record_type_declared'")
+            .await
+            .unwrap();
+        let stamps: Vec<String> = resp.take(0).unwrap();
+        assert_eq!(stamps.len(), 1);
+        let stamp = chrono::DateTime::parse_from_rfc3339(&stamps[0]).unwrap();
+        assert_eq!(
+            stamp.with_timezone(&Utc),
+            crate::events::DEFAULT_AUTHORED_AT
+        );
+    }
+
+    #[tokio::test]
+    async fn a_seed_from_a_device_with_entries_outranks_one_from_a_blank_device() {
+        // Neither is a choice, but a device holding entries knows their shape.
+        let db = test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![Box::new(RecordTypeProjection), Box::new(NotesProjection)],
+        );
+        runner.init_all().await.unwrap();
+
+        // This device is blank and seeds minimal at the default time.
+        seed_journal_record_type(&db, &test_writer(&store, &runner))
+            .await
+            .unwrap();
+        // An older device's seed: reflective, one second later.
+        let mut other =
+            NewEvent::record_type_declared("old", RecordType::journal_reflective()).unwrap();
+        other.timestamp = crate::events::DEFAULT_AUTHORED_AT + chrono::Duration::seconds(1);
+        let other = store.append(other).await.unwrap();
+        runner.apply_events(&[other]).await.unwrap();
+
+        assert_eq!(
+            journal_record_type(&db).await,
+            RecordType::journal_reflective()
+        );
+    }
+
+    /// The upgrade path: the version bump replays the declarations, which heals flags a
+    /// device projected under an earlier shape.
+    #[tokio::test]
+    async fn rebuilding_the_record_types_heals_stale_completeness() {
+        let db = test_db().await;
+        let store = SurrealEventStore::new(db.clone());
+        let runner = ProjectionRunner::new(
+            db.clone(),
+            vec![Box::new(RecordTypeProjection), Box::new(NotesProjection)],
+        );
+        runner.init_all().await.unwrap();
+
+        let declared = store
+            .append(NewEvent::record_type_declared("d1", RecordType::journal_reflective()).unwrap())
+            .await
+            .unwrap();
+        runner.apply_events(&[declared]).await.unwrap();
+        let raw = "homework_for_life: a\ngrateful_for: b\nlearnt_today: c\n\nbody";
+        let entry = store
+            .append(journal_event("2026-04-01", raw))
+            .await
+            .unwrap();
+        runner.apply_events(&[entry]).await.unwrap();
+        assert!(complete_on(&db, "2026-04-01").await);
+
+        // A flag judged under a shape no longer in force, as the previous version left it.
+        db.query("UPDATE journal_entries SET complete = false")
+            .await
+            .unwrap()
+            .check()
+            .unwrap();
+
+        runner
+            .rebuild_only(&[RecordTypeProjection::NAME])
+            .await
+            .unwrap();
+        assert!(
+            complete_on(&db, "2026-04-01").await,
+            "the replay re-judged it"
         );
     }
 
