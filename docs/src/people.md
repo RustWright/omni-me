@@ -47,6 +47,18 @@ A person made from one mention stays provisional until a second mention links to
 confirm them (ruling 118). The People tab marks provisional people NEW. A provisional person no
 mention links to is left off every list, so undoing "new person" needs no delete.
 
+## Removing a person hides them
+
+A confirmed person, such as one seeded from contacts, has no answer to undo, so Remove on the
+person view records `person_removed` instead (ruling 143). Like a merge it rewrites nothing: the
+person and everything attached drop off every list, their confirmed addresses stop linking mail,
+and Restore, under "Removed" at the foot of the People tab, brings all of it back. Mentions already
+linked to them stay answered, so no line is asked about twice.
+
+The event shipped without a projection version bump, which would have forced every device to
+rebuild People on upgrade. A build older than it skips the event for good, so a device left on an
+old app keeps showing a removed person until its next People rebuild.
+
 ## Email is the sender's to forge
 
 Mail text, display names and signatures never make a confident match (ruling 103). Only a sender

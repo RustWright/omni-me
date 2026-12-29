@@ -74,6 +74,8 @@
       "payload": { "fact_id": "f2" } },
     { "type": "person_merge_set", "aggregate": "p2", "at": "2026-12-07T07:12:00Z",
       "payload": { "from": "p2", "into": "p1" } },
+    { "type": "person_removed", "aggregate": "p2", "at": "2026-12-07T07:13:00Z",
+      "payload": { "person_id": "p2", "removed": true } },
 
     { "type": "task_project_created", "aggregate": "pr1", "at": "2026-12-07T08:00:00Z",
       "payload": { "project_id": "pr1", "name": "Thesis", "course": "ME 744", "term": "Fall 2026",

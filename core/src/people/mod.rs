@@ -167,6 +167,14 @@ pub struct PersonMergeSetPayload {
     pub into: Option<String>,
 }
 
+/// He removed a person, or, with `removed: false`, brought them back (ruling 143, RULINGS.md).
+/// Nothing attached is rewritten. `aggregate_id` is the person's id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersonRemovedPayload {
+    pub person_id: String,
+    pub removed: bool,
+}
+
 /// A mention's id: one per source, line and name, so re-reading a line adds nothing, and two
 /// people of one name in one entry stay two mentions.
 pub fn mention_id(source: &SourceRef, line: &str, name: &str) -> String {

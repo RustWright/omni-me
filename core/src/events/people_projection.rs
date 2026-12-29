@@ -5,7 +5,7 @@ use crate::db::Database;
 use crate::people::{
     AddressConfirmedPayload, FactRecordedPayload, FactRetractedPayload, MentionAnswer,
     MentionAnsweredPayload, MentionExcludedPayload, MentionRecordedPayload, PersonAddedPayload,
-    PersonMergeSetPayload, PersonUpdatedPayload, SourceKind,
+    PersonMergeSetPayload, PersonRemovedPayload, PersonUpdatedPayload, SourceKind,
 };
 
 use super::lww;
@@ -43,6 +43,7 @@ fn person_stamps<'a>(q: lww::Query<'a>, event: &Event, person: &str) -> lww::Que
             "s_merged_into",
             lww::stamp_id("people", person, "merged_into"),
         ))
+        .bind(("s_removed", lww::stamp_id("people", person, "removed")))
 }
 
 /// Projection over people, their mentions and the answers about them, and confirmed facts
@@ -70,6 +71,8 @@ impl Projection for PeopleProjection {
              DEFINE FIELD IF NOT EXISTS name ON people TYPE string;
              DEFINE FIELD IF NOT EXISTS provisional ON people TYPE bool;
              DEFINE FIELD IF NOT EXISTS merged_into ON people TYPE option<string>;
+             -- Added without a version bump: rows from before it read as not removed.
+             DEFINE FIELD IF NOT EXISTS removed ON people TYPE option<bool>;
 
              DEFINE TABLE IF NOT EXISTS people_mentions SCHEMAFULL;
              DEFINE FIELD IF NOT EXISTS source_kind ON people_mentions TYPE string;
@@ -144,10 +147,12 @@ impl Projection for PeopleProjection {
                         "UPSERT type::record('people', $id) SET
                             name = name ?? {} ?? $name,
                             provisional = provisional ?? {} ?? $provisional,
-                            merged_into = merged_into ?? {};",
+                            merged_into = merged_into ?? {},
+                            removed = removed ?? {};",
                         carried("s_name"),
                         carried("s_provisional"),
                         carried("s_merged_into"),
+                        carried("s_removed"),
                     ),
                     lww::guarded(
                         "people",
@@ -336,6 +341,20 @@ impl Projection for PeopleProjection {
                 person_stamps(db.query(sql), event, &p.from)
                     .bind(("id", p.from))
                     .bind(("into", p.into))
+                    .await?
+                    .check()?;
+            }
+            // A build older than this one skips the event for good, and there is no version bump:
+            // only this build's Remove emits it, so a device left on an old app keeps showing the
+            // person until its next People rebuild (ruling 143, RULINGS.md).
+            "person_removed" => {
+                let Some(p) = event.payload_as::<PersonRemovedPayload>("people") else {
+                    return Ok(());
+                };
+                let sql = lww::transaction(&[carry("s_removed", "removed", "$removed")]);
+                person_stamps(db.query(sql), event, &p.person_id)
+                    .bind(("id", p.person_id))
+                    .bind(("removed", p.removed))
                     .await?
                     .check()?;
             }

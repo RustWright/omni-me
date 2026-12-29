@@ -1708,6 +1708,14 @@ pub struct PersonRow {
 pub struct PeopleList {
     pub total: usize,
     pub rows: Vec<PersonRow>,
+    #[serde(default)]
+    pub removed: Vec<RemovedPerson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemovedPerson {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
