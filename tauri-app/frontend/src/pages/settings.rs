@@ -918,10 +918,8 @@ fn ConfigRow(
                     }
                 }
             }
-            if expanded && entry.choices.is_none() && matches!(entry.effective, ConfigValue::Text(_)) {
-                p { class: "mt-2 pl-1 text-xs text-obsidian-text-muted whitespace-pre-wrap break-words",
-                    "{entry.effective.display()}"
-                }
+            if expanded && entry.choices.is_none() && matches!(entry.default, ConfigValue::Text(_)) {
+                TextValueEditor { entry: entry.clone(), on_change }
             }
 
             if expanded && (!segments.is_empty() || entry.int_range.is_some()) {
@@ -1026,6 +1024,105 @@ fn ConfigRow(
                                 "Follow uses the shared value. Takes effect at the next launch — what a feature registers is decided at startup."
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The editor for a free-text key with no fixed choices (bedtime, routine names, senders, the
+/// check-in prompt): a shared value and an optional value for this device. Empty clears it.
+/// The core validates the value, and a refusal shows in the section's banner.
+#[component]
+fn TextValueEditor(
+    entry: ConfigEntry,
+    on_change: EventHandler<(String, bool, Option<ConfigValue>)>,
+) -> Element {
+    let text_of = |v: &Option<ConfigValue>| v.as_ref().map(value_to_segment).unwrap_or_default();
+    let default_text = value_to_segment(&entry.default);
+    // Starts from the value in use, so a long one is edited rather than retyped.
+    let shared_start = entry
+        .global
+        .as_ref()
+        .map(value_to_segment)
+        .unwrap_or(default_text.clone());
+    let mut shared = use_signal(|| shared_start);
+    let mut device = use_signal(|| text_of(&entry.device));
+    // Long values (the check-in prompt) get a box that wraps.
+    let long = value_to_segment(&entry.effective).len() > 60;
+    let placeholder = if default_text.is_empty() {
+        "Not set".to_string()
+    } else {
+        format!("Default: {default_text}")
+    };
+    let to_value = |text: &str| {
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then(|| ConfigValue::Text(trimmed.to_string()))
+    };
+    let shared_key = entry.key.clone();
+    let device_key = entry.key.clone();
+    let label_class =
+        "text-[10px] font-bold text-obsidian-text-muted uppercase tracking-widest mb-1.5 block";
+    rsx! {
+        div { class: "mt-3 pl-1 space-y-3",
+            div {
+                label { class: label_class, "Shared" }
+                div { class: "flex gap-2 items-start",
+                    if long {
+                        textarea {
+                            class: "{INPUT_CLASS} flex-1 min-w-0 min-h-24",
+                            placeholder: "{placeholder}",
+                            value: "{shared}",
+                            oninput: move |e| shared.set(e.value()),
+                        }
+                    } else {
+                        input {
+                            class: "{INPUT_CLASS} flex-1 min-w-0",
+                            r#type: "text",
+                            placeholder: "{placeholder}",
+                            value: "{shared}",
+                            oninput: move |e| shared.set(e.value()),
+                        }
+                    }
+                    Button {
+                        size: ButtonSize::Sm,
+                        onclick: move |_| {
+                            on_change.call((shared_key.clone(), false, to_value(&shared.read())))
+                        },
+                        "Save"
+                    }
+                }
+                p { class: "text-xs text-obsidian-text-muted mt-1.5",
+                    "Saved empty, it goes back to the default. This device follows it unless set below."
+                }
+            }
+            div {
+                label { class: label_class, "This device" }
+                div { class: "flex gap-2 items-start",
+                    if long {
+                        textarea {
+                            class: "{INPUT_CLASS} flex-1 min-w-0 min-h-24",
+                            placeholder: "Follows shared",
+                            value: "{device}",
+                            oninput: move |e| device.set(e.value()),
+                        }
+                    } else {
+                        input {
+                            class: "{INPUT_CLASS} flex-1 min-w-0",
+                            r#type: "text",
+                            placeholder: "Follows shared",
+                            value: "{device}",
+                            oninput: move |e| device.set(e.value()),
+                        }
+                    }
+                    Button {
+                        size: ButtonSize::Sm,
+                        variant: ButtonVariant::Secondary,
+                        onclick: move |_| {
+                            on_change.call((device_key.clone(), true, to_value(&device.read())))
+                        },
+                        "Save"
                     }
                 }
             }
