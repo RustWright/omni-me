@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings layout</title>
+<style>
+/* Tokens copied from tauri-app/frontend/input.css (dark theme). Data is synthetic. */
+:root {
+  --bg: 30 30 30; --sidebar: 22 22 22; --surface: 38 38 38;
+  --accent: 68 138 255; --text: 220 221 222; --muted: 163 163 163;
+  --border: 255 255 255; --success: 74 222 128; --warn: 251 191 36; --error: 248 113 113;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #111; color: rgb(var(--text)); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.page { padding: 24px; max-width: 1400px; margin: 0 auto; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lede { color: rgb(var(--muted)); margin: 0 0 24px; max-width: 900px; }
+section.topic { margin: 0 0 56px; }
+section.topic > h2 { font-size: 16px; margin: 0 0 4px; }
+section.topic > p { color: rgb(var(--muted)); margin: 0 0 16px; max-width: 900px; }
+.row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.label { font-size: 12px; font-weight: 600; color: rgb(var(--accent)); text-transform: uppercase; letter-spacing: .04em; }
+.note { width: 340px; color: rgb(var(--muted)); font-size: 13px; }
+.note h3 { color: rgb(var(--text)); font-size: 13px; margin: 0 0 4px; }
+.note ul { margin: 0 0 12px; padding-left: 18px; }
+.note li { margin-bottom: 4px; }
+.pro::marker { color: rgb(var(--success)); }
+.con::marker { color: rgb(var(--warn)); }
+
+/* Phone frame */
+.phone { width: 360px; height: 720px; background: rgb(var(--bg)); border: 1px solid rgb(var(--border) / .12); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgb(var(--border) / .1); flex: none; }
+.bar .menu { width: 18px; height: 12px; border-top: 2px solid rgb(var(--muted)); border-bottom: 2px solid rgb(var(--muted)); position: relative; }
+.bar .menu::after { content: ""; position: absolute; left: 0; right: 0; top: 3px; border-top: 2px solid rgb(var(--muted)); }
+.bar .back { color: rgb(var(--accent)); font-size: 18px; line-height: 1; }
+.bar .title { font-weight: 600; font-size: 15px; }
+.bar .right { margin-left: auto; color: rgb(var(--muted)); font-size: 16px; }
+.screen { padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; flex: 1; }
+.fade { position: relative; }
+.fade::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: linear-gradient(transparent, rgb(var(--bg))); }
+
+/* Settings pieces */
+.group-h { font-size: 11px; font-weight: 600; color: rgb(var(--muted)); text-transform: uppercase; letter-spacing: .05em; margin: 6px 2px -4px; }
+.list { background: rgb(var(--surface)); border: 1px solid rgb(var(--border) / .08); border-radius: 10px; overflow: hidden; }
+.item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-top: 1px solid rgb(var(--border) / .06); }
+.item:first-child { border-top: 0; }
+.ico { width: 30px; height: 30px; border-radius: 8px; background: rgb(var(--accent) / .16); color: rgb(var(--accent)); display: grid; place-items: center; font-size: 15px; flex: none; }
+.txt { flex: 1; min-width: 0; }
+.txt b { display: block; font-weight: 600; font-size: 14px; }
+.sum { display: block; color: rgb(var(--muted)); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chev { color: rgb(var(--muted)); font-size: 16px; }
+.badge { font-size: 11px; font-weight: 600; color: rgb(var(--warn)); background: rgb(var(--warn) / .12); border-radius: 10px; padding: 2px 7px; white-space: nowrap; }
+.btn { font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid transparent; white-space: nowrap; }
+.btn.primary { background: rgb(var(--accent)); color: #fff; font-weight: 600; }
+.btn.ghost { color: rgb(var(--text)); border-color: rgb(var(--border) / .15); }
+.card { background: rgb(var(--surface)); border: 1px solid rgb(var(--border) / .08); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.card h4 { margin: 0; font-size: 15px; }
+.field { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
+.field .k { color: rgb(var(--text)); }
+.field .v { color: rgb(var(--muted)); }
+.input { background: rgb(var(--sidebar)); border: 1px solid rgb(var(--border) / .12); border-radius: 6px; padding: 5px 9px; font-size: 13px; color: rgb(var(--text)); min-width: 90px; text-align: right; }
+.toggle { width: 34px; height: 20px; border-radius: 10px; background: rgb(var(--accent)); position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.toggle.off { background: rgb(var(--border) / .2); }
+.toggle.off::after { right: auto; left: 2px; }
+.src { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--success)); flex: none; }
+.dot.warn { background: rgb(var(--warn)); }
+.xs { font-size: 12px; }
+.muted { color: rgb(var(--muted)); }
+.search { background: rgb(var(--sidebar)); border: 1px solid rgb(var(--border) / .12); border-radius: 20px; padding: 8px 14px; color: rgb(var(--muted)); font-size: 13px; }
+.acc { background: rgb(var(--surface)); border: 1px solid rgb(var(--border) / .08); border-radius: 10px; }
+.acc-h { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.acc-h .txt b { font-size: 14px; }
+.acc-b { border-top: 1px solid rgb(var(--border) / .08); padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
+.chips { display: flex; gap: 6px; overflow: hidden; flex: none; }
+.chip { font-size: 12px; color: rgb(var(--text)); background: rgb(var(--border) / .08); border-radius: 14px; padding: 4px 10px; white-space: nowrap; }
+.chip.on { background: rgb(var(--accent) / .2); color: rgb(var(--accent)); }
+.tabbar { display: flex; justify-content: space-around; border-top: 1px solid rgb(var(--border) / .1); padding: 8px 0 10px; font-size: 11px; color: rgb(var(--muted)); flex: none; }
+.tabbar .on { color: rgb(var(--accent)); font-weight: 600; }
+.sheet { margin: auto -14px 0; background: rgb(var(--surface)); border-top: 1px solid rgb(var(--border) / .12); border-radius: 16px 16px 0 0; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.grab { width: 36px; height: 4px; border-radius: 2px; background: rgb(var(--border) / .25); align-self: center; }
+.dim { opacity: .35; }
+table.map { border-collapse: collapse; font-size: 13px; margin-top: 4px; }
+table.map td, table.map th { border-top: 1px solid rgb(var(--border) / .08); padding: 6px 14px 6px 0; vertical-align: top; text-align: left; }
+table.map th { color: rgb(var(--muted)); font-weight: 600; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Settings: three layouts for reaction</h1>
+<p class="lede">Phone width, dark theme, the app's own colour tokens. All names and values are made up.
+Today Settings is one scroll of 19 sections, in the order they were built. All three layouts start
+from the same regrouping, shown first. They differ in how you reach a setting and where it lives.</p>
+
+<!-- ═════════════════════════ 0. GROUPING ═════════════════════════ -->
+<section class="topic">
+<h2>The regrouping all three share</h2>
+<p>Nineteen sections become six groups, by what you are doing when you reach for them. Adding a
+domain later adds a row to a group, or a new group, rather than another section at the bottom.</p>
+<table class="map">
+<tr><th>Group</th><th>Today's sections</th></tr>
+<tr><td>Sync and this device</td><td>Cloud synchronization, Timezone, App updates, Attachment cache</td></tr>
+<tr><td>Features and look</td><td>Features, Appearance, Editor, Privacy</td></tr>
+<tr><td>Money</td><td>Base currency, Accounts, Auto-import sources, Archive and import</td></tr>
+<tr><td>Planning and alerts</td><td>Planning, Notifications</td></tr>
+<tr><td>Assistant</td><td>Assistant, LLM endpoint</td></tr>
+<tr><td>Data</td><td>Import and export, Background jobs, Danger zone</td></tr>
+</table>
+</section>
+
+<!-- ═════════════════════════ A. HUB ═════════════════════════ -->
+<section class="topic">
+<h2>A. A short list, each group its own page (recommended)</h2>
+<p>Settings opens on six rows. Each row shows the current state in one line and flags anything that
+needs you. Tapping a row opens that group's page. Sync now stays on the first screen.</p>
+<div class="row">
+<div class="col">
+<div class="label">Settings, as it opens</div>
+<div class="phone">
+  <div class="bar"><div class="menu"></div><div class="title">Settings</div></div>
+  <div class="screen">
+    <div class="list">
+      <div class="item"><div class="ico">⇅</div><div class="txt"><b>Sync and this device</b><span class="sum">Synced 2 min ago · v1.4.0</span></div><span class="btn ghost">Sync now</span></div>
+    </div>
+    <div class="list">
+      <div class="item"><div class="ico">Aa</div><div class="txt"><b>Features and look</b><span class="sum">9 of 10 features on · dark</span></div><span class="chev">›</span></div>
+      <div class="item"><div class="ico">$</div><div class="txt"><b>Money</b><span class="sum">EUR · 6 sources · 14 accounts</span></div><span class="badge">1 needs you</span><span class="chev">›</span></div>
+      <div class="item"><div class="ico">◷</div><div class="txt"><b>Planning and alerts</b><span class="sum">Bed 23:30 · quiet 22:00–07:00</span></div><span class="chev">›</span></div>
+      <div class="item"><div class="ico">✦</div><div class="txt"><b>Assistant</b><span class="sum">Check-in 19:00 · 12 turns per question</span></div><span class="chev">›</span></div>
+      <div class="item"><div class="ico">▤</div><div class="txt"><b>Data</b><span class="sum">Export, background jobs, wipe</span></div><span class="chev">›</span></div>
+    </div>
+    <div class="xs muted" style="padding: 0 2px">Device 01K…7HQ</div>
+  </div>
+</div>
+</div>
+<div class="col">
+<div class="label">After tapping Money</div>
+<div class="phone">
+  <div class="bar"><div class="back">‹</div><div class="title">Money</div></div>
+  <div class="screen fade">
+    <div class="card">
+      <h4>Auto-import sources</h4>
+      <div class="src"><span class="dot"></span><span style="flex:1">Personal mail</span><span class="muted xs">12 min ago</span></div>
+      <div class="src"><span class="dot"></span><span style="flex:1">Work mail</span><span class="muted xs">12 min ago</span></div>
+      <div class="src"><span class="dot warn"></span><span style="flex:1">Bank card</span><span class="badge">Needs a code</span></div>
+      <div class="src"><span class="dot"></span><span style="flex:1">Brokerage</span><span class="muted xs">1 h ago</span></div>
+      <div class="xs muted">+ 2 backfill sources · Add a source</div>
+    </div>
+    <div class="card">
+      <h4>Base currency</h4>
+      <div class="field"><span class="k">Totals shown in</span><span class="input">EUR</span></div>
+    </div>
+    <div class="card">
+      <h4>Accounts</h4>
+      <div class="field"><span class="k">Everyday chequing</span><span class="v">Assets</span></div>
+      <div class="field"><span class="k">Travel card</span><span class="v">Liabilities</span></div>
+      <div class="xs muted">12 more</div>
+    </div>
+    <div class="card">
+      <h4>Archive and import</h4>
+      <div class="field"><span class="k">Never import from</span><span class="v">2 senders</span></div>
+    </div>
+  </div>
+</div>
+</div>
+<div class="note">
+<h3>What it gets right</h3>
+<ul>
+<li class="pro">The first screen fits without scrolling, and stays short as domains are added: each new one is one row.</li>
+<li class="pro">The summary line answers "is it set right?" without opening anything, and the badge sends you straight to what is broken.</li>
+<li class="pro">It is the pattern Android's own Settings uses, so there is nothing to learn.</li>
+</ul>
+<h3>What it costs</h3>
+<ul>
+<li class="con">One extra tap to change anything, and you cannot scan every setting at once.</li>
+<li class="con">A setting has one home: something that fits two groups (Notifications' large-charge alert is money and alerts) needs a firm rule.</li>
+</ul>
+<h3>Why I recommend it</h3>
+<ul>
+<li>It is the only one of the three that still works at the planned scope of about 13 domains. B grows a row per section and C splits Settings across screens that are being retired for the assistant.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<!-- ═════════════════════════ B. ACCORDION ═════════════════════════ -->
+<section class="topic">
+<h2>B. One page, every section folded</h2>
+<p>Everything stays on one page, but each section starts folded to a one-line summary under its group
+heading. Chips at the top jump to a group. Opening a section unfolds it in place.</p>
+<div class="row">
+<div class="col">
+<div class="label">Settings, as it opens</div>
+<div class="phone">
+  <div class="bar"><div class="menu"></div><div class="title">Settings</div></div>
+  <div class="screen fade">
+    <div class="chips"><span class="chip on">Sync</span><span class="chip">Look</span><span class="chip">Money</span><span class="chip">Planning</span><span class="chip">Assistant</span></div>
+    <div class="group-h">Sync and this device</div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Cloud sync</b><span class="sum">Synced 2 min ago</span></div><span class="btn ghost">Sync now</span></div></div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Timezone</b><span class="sum">Europe/Lisbon, from the phone</span></div><span class="chev">⌄</span></div></div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>App updates</b><span class="sum">v1.4.0, up to date</span></div><span class="chev">⌄</span></div></div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Attachment cache</b><span class="sum">212 MB of 500 MB</span></div><span class="chev">⌄</span></div></div>
+    <div class="group-h">Features and look</div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Features</b><span class="sum">9 of 10 on</span></div><span class="chev">⌄</span></div></div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Appearance</b><span class="sum">Dark, blue accent</span></div><span class="chev">⌄</span></div></div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Editor</b><span class="sum">Live preview</span></div><span class="chev">⌄</span></div></div>
+  </div>
+</div>
+</div>
+<div class="col">
+<div class="label">After tapping Money, then Auto-import sources</div>
+<div class="phone">
+  <div class="bar"><div class="menu"></div><div class="title">Settings</div></div>
+  <div class="screen fade">
+    <div class="chips"><span class="chip">Sync</span><span class="chip">Look</span><span class="chip on">Money</span><span class="chip">Planning</span><span class="chip">Assistant</span></div>
+    <div class="group-h">Money</div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Base currency</b><span class="sum">EUR</span></div><span class="chev">⌄</span></div></div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Auto-import sources</b><span class="sum">6 sources, 1 needs you</span></div><span class="chev">⌃</span></div>
+      <div class="acc-b">
+        <div class="src"><span class="dot"></span><span style="flex:1">Personal mail</span><span class="muted xs">12 min ago</span></div>
+        <div class="src"><span class="dot"></span><span style="flex:1">Work mail</span><span class="muted xs">12 min ago</span></div>
+        <div class="src"><span class="dot warn"></span><span style="flex:1">Bank card</span><span class="badge">Needs a code</span></div>
+        <div class="src"><span class="dot"></span><span style="flex:1">Brokerage</span><span class="muted xs">1 h ago</span></div>
+        <div class="xs muted">+ 2 backfill sources · Add a source</div>
+      </div>
+    </div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Accounts</b><span class="sum">14 accounts</span></div><span class="chev">⌄</span></div></div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Archive and import</b><span class="sum">2 senders skipped</span></div><span class="chev">⌄</span></div></div>
+    <div class="group-h">Planning and alerts</div>
+    <div class="acc"><div class="acc-h"><div class="txt"><b>Planning</b><span class="sum">Bed 23:30</span></div><span class="chev">⌄</span></div></div>
+  </div>
+</div>
+</div>
+<div class="note">
+<h3>What it gets right</h3>
+<ul>
+<li class="pro">No pages to go in and out of: everything is one scroll, and folded it is about three screens instead of many.</li>
+<li class="pro">The smallest change from today's code: the sections stay as they are and gain a fold.</li>
+</ul>
+<h3>What it costs</h3>
+<ul>
+<li class="con">It still grows by one row per section, and 19 rows under 6 headings is already about three screens. At 13 domains it is long again, just folded.</li>
+<li class="con">Unfolding a big section such as Accounts pushes everything below it away, and the page jumps.</li>
+<li class="con">A problem in a folded section shows only if its summary line happens to say so.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<!-- ═════════════════════════ C. IN PLACE ═════════════════════════ -->
+<section class="topic">
+<h2>C. Settings live where you use them</h2>
+<p>Each domain's own screen gets a gear that opens its settings in a sheet: Finance holds Money's,
+Plan holds planning and alerts, the assistant holds its own. Settings keeps only what belongs to no
+domain: sync, features and look, data.</p>
+<div class="row">
+<div class="col">
+<div class="label">Settings, now only app-wide things</div>
+<div class="phone">
+  <div class="bar"><div class="menu"></div><div class="title">Settings</div></div>
+  <div class="screen">
+    <div class="card">
+      <h4>Cloud sync</h4>
+      <div class="field"><span class="k">Synced 2 min ago</span><span class="btn ghost">Sync now</span></div>
+      <div class="field"><span class="k">Server</span><span class="v">omni.example:3000</span></div>
+    </div>
+    <div class="card">
+      <h4>This device</h4>
+      <div class="field"><span class="k">Timezone</span><span class="v">Europe/Lisbon</span></div>
+      <div class="field"><span class="k">App version</span><span class="v">v1.4.0, up to date</span></div>
+      <div class="field"><span class="k">Attachment cache</span><span class="v">212 MB of 500 MB</span></div>
+    </div>
+    <div class="list">
+      <div class="item"><div class="txt"><b>Features and look</b><span class="sum">9 of 10 on · dark</span></div><span class="chev">›</span></div>
+      <div class="item"><div class="txt"><b>Data</b><span class="sum">Export, background jobs, wipe</span></div><span class="chev">›</span></div>
+    </div>
+    <div class="xs muted" style="padding: 0 2px">Money, planning and assistant settings are under the gear on their own screens.</div>
+  </div>
+</div>
+</div>
+<div class="col">
+<div class="label">Finance, after tapping its gear</div>
+<div class="phone">
+  <div class="bar"><div class="menu"></div><div class="title">Finance</div><div class="right">⚙</div></div>
+  <div class="screen" style="padding-bottom: 0">
+    <div class="dim">
+      <div class="field" style="padding: 4px 0"><span class="k"><b>December</b></span><span class="v">−2,140.55 EUR</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Groceries</span><span class="v">412.08</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Transit</span><span class="v">156.00</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Eating out</span><span class="v">231.40</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Rent</span><span class="v">1,100.00</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Phone</span><span class="v">35.00</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Books</span><span class="v">48.90</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Gifts</span><span class="v">77.17</span></div>
+      <div class="field" style="padding: 12px 0 4px"><span class="k"><b>Waiting on review</b></span><span class="v">3</span></div>
+      <div class="field" style="padding: 4px 0"><span class="k">Grocer, 28 Dec</span><span class="v">54.12</span></div>
+    </div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <h4 style="margin:0">Money settings</h4>
+      <div class="src"><span class="dot"></span><span style="flex:1">Personal mail</span><span class="muted xs">12 min ago</span></div>
+      <div class="src"><span class="dot warn"></span><span style="flex:1">Bank card</span><span class="badge">Needs a code</span></div>
+      <div class="src"><span class="dot"></span><span style="flex:1">Brokerage</span><span class="muted xs">1 h ago</span></div>
+      <div class="xs muted">+ 3 more sources · Add a source</div>
+      <div class="field"><span class="k">Base currency</span><span class="input">EUR</span></div>
+      <div class="field"><span class="k">Accounts</span><span class="v">14 ›</span></div>
+      <div class="field"><span class="k">Never import from</span><span class="v">2 senders ›</span></div>
+    </div>
+  </div>
+  <div class="tabbar"><span>Journal</span><span class="on">Finance</span><span>Plan</span><span>Assistant</span></div>
+</div>
+</div>
+<div class="note">
+<h3>What it gets right</h3>
+<ul>
+<li class="pro">You change a setting from the screen it affects, with the result in view behind the sheet.</li>
+<li class="pro">Settings itself becomes one screen.</li>
+</ul>
+<h3>What it costs</h3>
+<ul>
+<li class="con">"Where is the setting for X?" no longer has one answer: you have to know which screen owns it.</li>
+<li class="con">The screens it relies on are the ones being retired for the assistant, so their settings would have to move again.</li>
+<li class="con">A switched-off feature hides its screen, and its settings with it.</li>
+</ul>
+</div>
+</div>
+</section>
+
+</div>
+</body>
+</html>

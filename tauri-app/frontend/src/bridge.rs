@@ -1698,7 +1698,57 @@ pub async fn invoke_get_config() -> Result<Vec<ConfigEntry>, String> {
             choices: None,
             int_range: None,
         };
+        // The keys the Settings home summarises, at their defaults.
+        let plain = |key: &str, label: &str, group: ConfigGroup, value: ConfigValue| ConfigEntry {
+            key: key.to_string(),
+            label: label.to_string(),
+            group,
+            effective: value.clone(),
+            layer: ConfigLayer::Default,
+            global: None,
+            device: None,
+            default: value,
+            applies_immediately: true,
+            choices: None,
+            int_range: None,
+        };
         Ok(vec![
+            plain(
+                "notify.quiet_start",
+                "Quiet hours start (hour)",
+                ConfigGroup::Notifications,
+                ConfigValue::Int(22),
+            ),
+            plain(
+                "notify.quiet_end",
+                "Quiet hours end (hour)",
+                ConfigGroup::Notifications,
+                ConfigValue::Int(8),
+            ),
+            plain(
+                "planning.bedtime",
+                "Bedtime",
+                ConfigGroup::Planning,
+                ConfigValue::Text("23:30".to_string()),
+            ),
+            plain(
+                "assistant.check_in",
+                "Daily check-in",
+                ConfigGroup::Assistant,
+                ConfigValue::Bool(false),
+            ),
+            plain(
+                "assistant.check_in_hour",
+                "Check-in hour",
+                ConfigGroup::Assistant,
+                ConfigValue::Int(7),
+            ),
+            plain(
+                "assistant.max_turns",
+                "Assistant turn budget",
+                ConfigGroup::Assistant,
+                ConfigValue::Int(15),
+            ),
             feature("feature.journal", "Journal", true),
             feature("feature.notes", "Notes", true),
             feature("feature.routines", "Routines", true),
@@ -5235,16 +5285,50 @@ pub async fn invoke_person_undo(undo: crate::types::PersonUndo) -> Result<(), St
     }
 }
 
+/// Remove a person, or bring one back with `removed: false` (ruling 143).
+pub async fn invoke_person_remove(person_id: String, removed: bool) -> Result<(), String> {
+    #[cfg(feature = "mock")]
+    {
+        mock_people::set_removed(&person_id, removed);
+        Ok(())
+    }
+    #[cfg(not(feature = "mock"))]
+    {
+        #[derive(serde::Serialize)]
+        struct Args {
+            person_id: String,
+            removed: bool,
+        }
+        invoke("person_remove", &Args { person_id, removed }).await
+    }
+}
+
 /// The design's own people (`design/planning-people/` § 3), so the render can be held against it.
 #[cfg(feature = "mock")]
 mod mock_people {
     use crate::types::{
         FactLine, MentionLine, PeopleList, PersonDecision, PersonRow, PersonUndo, PersonView,
+        RemovedPerson,
     };
     use std::cell::RefCell;
 
     thread_local! {
         static UNDONE: RefCell<Vec<PersonUndo>> = const { RefCell::new(Vec::new()) };
+        static REMOVED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn set_removed(id: &str, removed: bool) {
+        REMOVED.with(|r| {
+            let mut r = r.borrow_mut();
+            r.retain(|x| x != id);
+            if removed {
+                r.push(id.to_string());
+            }
+        });
+    }
+
+    fn is_removed(id: &str) -> bool {
+        REMOVED.with(|r| r.borrow().iter().any(|x| x == id))
     }
 
     fn row(id: &str, name: &str, provisional: bool, about: &str, last: &str) -> PersonRow {
@@ -5293,7 +5377,8 @@ mod mock_people {
     }
 
     pub fn list(query: &str) -> PeopleList {
-        let all = rows();
+        let (gone, all): (Vec<PersonRow>, Vec<PersonRow>) =
+            rows().into_iter().partition(|r| is_removed(&r.id));
         let q = query.trim().to_lowercase();
         let rows = all
             .iter()
@@ -5303,11 +5388,20 @@ mod mock_people {
         PeopleList {
             total: all.len(),
             rows,
+            removed: gone
+                .into_iter()
+                .map(|r| RemovedPerson {
+                    id: r.id,
+                    name: r.name,
+                })
+                .collect(),
         }
     }
 
     pub fn person(id: &str) -> Option<PersonView> {
-        let r = rows().into_iter().find(|r| r.id == id)?;
+        let r = rows()
+            .into_iter()
+            .find(|r| r.id == id && !is_removed(&r.id))?;
         let decision = |text: &str, by: &str, guessed: bool, n: &str| PersonDecision {
             text: text.into(),
             by: by.into(),

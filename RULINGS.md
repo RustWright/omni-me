@@ -436,3 +436,8 @@ edit site carries their reasoning. These are settled. Do not re-open one without
   institution mail is never asked about, though the mailbox is mostly that. "Unlinked" on an email
   mention silences that sender address until he undoes it. A confirmed address on mail passing
   sender authentication links as a guess (103). Every sender asked about was the alternative.
+- **143.** Removing a person hides them and everything attached: one event, and undo is exact, so
+  it is not a delete (142). Nothing attached is rewritten, as with a merge. A removed person is
+  offered for no mention, and their confirmed addresses stop linking mail; mentions already linked
+  stay linked, so no line is asked about again. Retracting each fact and address on removal was
+  the alternative: same view, but an undo that brings back an empty person.

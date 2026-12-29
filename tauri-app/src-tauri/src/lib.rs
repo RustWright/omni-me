@@ -822,6 +822,7 @@ pub fn run() {
             commands::people::people_list,
             commands::people::person_view,
             commands::people::person_undo,
+            commands::people::person_remove,
             commands::people::people_questions,
             commands::people::people_reply,
             commands::people::people_closest,

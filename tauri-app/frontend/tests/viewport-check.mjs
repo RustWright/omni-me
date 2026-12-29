@@ -255,6 +255,10 @@ const SUBSCREENS = {
   ],
 };
 
+// Settings' group pages, by `data-settings-group` (the `Group` variants in
+// `pages/settings.rs`). Add a group there and here together.
+const SETTINGS_GROUPS = ["Device", "Look", "Money", "Planning", "Assistant", "Data"];
+
 async function checkGutter(page, where) {
   const g = await gutterReport(page);
   if (g.missing || g.empty) {
@@ -359,12 +363,49 @@ try {
       if (rep.pans || rep.offenders.length || rep.panners.length) {
         failures.push({ where: label, ...rep });
       }
-      // A settings row shows its controls only when expanded, and the accent
-      // list overflowed there unmeasured. Each row is opened and checked in turn.
+      // Settings opens on a list of groups, each its own page. Every page is measured, and a
+      // settings row shows its controls only when expanded (the accent list overflowed there
+      // unmeasured), so each row on it is opened and checked in turn.
       if (tab === "settings") {
-        const rows = page.locator("[data-config-row]");
-        const n = await rows.count();
-        if (!n) {
+        let total = 0;
+        for (const group of SETTINGS_GROUPS) {
+          const where = `${label} › ${group}`;
+          const opener = page.locator(`[data-settings-group="${group}"]`).first();
+          if (!(await opener.count())) {
+            failures.push({
+              where,
+              scrollWidth: 0,
+              clientWidth: 0,
+              offenders: [{ path: "(group row not found — not measured)", right: 0 }],
+            });
+            continue;
+          }
+          await opener.click();
+          await page.waitForTimeout(400);
+          const pageRep = await overflowReport(page);
+          if (pageRep.pans || pageRep.offenders.length || pageRep.panners.length) {
+            failures.push({ where, ...pageRep });
+          }
+          await checkGutter(page, where);
+          const rows = page.locator("[data-config-row]");
+          const n = await rows.count();
+          for (let i = 0; i < n; i++) {
+            const row = rows.nth(i);
+            const key = await row.getAttribute("data-config-row");
+            await row.click();
+            await page.waitForTimeout(250);
+            const open = await overflowReport(page);
+            if (open.pans || open.offenders.length || open.panners.length) {
+              failures.push({ where: `${where} › ${key}`, ...open });
+            }
+            await row.click();
+            await page.waitForTimeout(150);
+          }
+          total += n;
+          await page.locator('button:has-text("← Settings")').first().click();
+          await page.waitForTimeout(300);
+        }
+        if (!total) {
           failures.push({
             where: `${label} › rows`,
             scrollWidth: 0,
@@ -372,19 +413,7 @@ try {
             offenders: [{ path: "(no [data-config-row] found — not measured)", right: 0 }],
           });
         }
-        for (let i = 0; i < n; i++) {
-          const row = rows.nth(i);
-          const key = await row.getAttribute("data-config-row");
-          await row.click();
-          await page.waitForTimeout(250);
-          const open = await overflowReport(page);
-          if (open.pans || open.offenders.length || open.panners.length) {
-            failures.push({ where: `${label} › ${key}`, ...open });
-          }
-          await row.click();
-          await page.waitForTimeout(150);
-        }
-        measured.push(`${label} › ${n} expanded rows`);
+        measured.push(`${label} › ${SETTINGS_GROUPS.length} groups, ${total} expanded rows`);
       }
       for (const t of await tapTargetReport(page, MIN_TAP_PX)) {
         notes.push({ where: label, ...t });

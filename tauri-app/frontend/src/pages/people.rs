@@ -1,19 +1,20 @@
 //! The People tab and the person view (rulings 119, 120; `design/planning-people/` § 3). Both read
 //! local records with no model call, so they work with the assistant down. Read-only, except Undo
-//! and "Wrong?" on how a record was built.
+//! and "Wrong?" on how a record was built, and Remove (ruling 143).
 
 use dioxus::prelude::*;
 
 use crate::bridge;
 use crate::components::primitives::{PageHeader, TextInput};
 use crate::sync_refresh::use_sync_epoch;
-use crate::types::{PersonDecision, PersonRow, PersonView};
+use crate::types::{PersonDecision, PersonRow, PersonView, RemovedPerson};
 
 #[component]
 pub fn PeoplePage() -> Element {
     let sync_epoch = use_sync_epoch();
     let mut query = use_signal(String::new);
     let mut open = use_signal(|| None::<String>);
+    let mut relist = use_signal(|| 0u32);
 
     // A name tapped in chat or on a card lands on that person (ruling 119).
     let mut nav_intent = crate::use_nav_intent();
@@ -32,6 +33,7 @@ pub fn PeoplePage() -> Element {
 
     let list = use_resource(move || {
         let _ = sync_epoch.read();
+        let _ = relist.read();
         let q = query.read().clone();
         async move { bridge::invoke_people_list(q).await }
     });
@@ -39,11 +41,18 @@ pub fn PeoplePage() -> Element {
     if let Some(id) = open.read().clone() {
         return rsx! {
             div { class: "animate-in fade-in duration-300 max-w-2xl",
-                Person { id, on_back: move |_| open.set(None) }
+                Person {
+                    id,
+                    on_back: move |_| {
+                        open.set(None);
+                        relist += 1;
+                    },
+                }
             }
         };
     }
 
+    let mut removed: Vec<RemovedPerson> = Vec::new();
     let (subtitle, body) = match list.read().clone() {
         None => (
             String::new(),
@@ -54,6 +63,9 @@ pub fn PeoplePage() -> Element {
             rsx! { p { class: "text-sm text-error", "Couldn't read people: {e}" } },
         ),
         Some(Ok(l)) => {
+            if query.read().trim().is_empty() {
+                removed = l.removed.clone();
+            }
             let searching = !query.read().trim().is_empty();
             let body = if l.rows.is_empty() {
                 let text = if searching {
@@ -97,6 +109,56 @@ pub fn PeoplePage() -> Element {
                 }
             }
             {body}
+            if !removed.is_empty() {
+                Removed { people: removed, on_restored: move |_| relist += 1 }
+            }
+        }
+    }
+}
+
+/// Removed people, collapsed: each one tap from coming back with everything attached.
+#[component]
+fn Removed(people: Vec<RemovedPerson>, on_restored: EventHandler<()>) -> Element {
+    let mut expanded = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    rsx! {
+        button {
+            class: "w-full flex justify-between items-baseline text-sm text-obsidian-text-muted mt-6 py-2 border-t border-obsidian-border/20 active:opacity-60",
+            "aria-expanded": "{expanded}",
+            onclick: move |_| expanded.toggle(),
+            span { "Removed ({people.len()})" }
+            span { if expanded() { "⌄" } else { "›" } }
+        }
+        if let Some(e) = error.read().clone() {
+            p { class: "text-sm text-error", "Couldn't restore: {e}" }
+        }
+        if expanded() {
+            ul { class: "flex flex-col divide-y divide-obsidian-border/20",
+                for p in people.iter().cloned() {
+                    li { key: "{p.id}", class: "flex items-center justify-between gap-3 py-2",
+                        span { class: "text-sm text-obsidian-text-muted truncate", "{p.name}" }
+                        button {
+                            class: "text-xs text-obsidian-accent shrink-0 px-2 py-1.5 -mx-2 -my-1.5 active:opacity-60",
+                            onclick: {
+                                let id = p.id.clone();
+                                move |_| {
+                                    let id = id.clone();
+                                    spawn(async move {
+                                        match bridge::invoke_person_remove(id, false).await {
+                                            Ok(()) => {
+                                                error.set(None);
+                                                on_restored.call(());
+                                            }
+                                            Err(e) => error.set(Some(e)),
+                                        }
+                                    });
+                                }
+                            },
+                            "Restore"
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -139,6 +201,8 @@ fn Person(id: String, on_back: EventHandler<()>) -> Element {
     let mut built_open = use_signal(|| false);
     let mut appears_open = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
+    // The name of the person just removed here, so Undo stays on screen (ruling 143).
+    let mut gone = use_signal(|| None::<String>);
     let view = use_resource({
         let id = id.clone();
         move || {
@@ -156,6 +220,35 @@ fn Person(id: String, on_back: EventHandler<()>) -> Element {
             "‹ People"
         }
     };
+    if let Some(name) = gone.read().clone() {
+        let id = id.clone();
+        return rsx! {
+            {back}
+            p { class: "text-sm text-obsidian-text mt-2",
+                "{name} is off People, with everything on their record."
+                button {
+                    class: "text-sm text-obsidian-accent ml-2 px-2 py-1.5 -my-1.5 active:opacity-60",
+                    onclick: move |_| {
+                        let id = id.clone();
+                        spawn(async move {
+                            match bridge::invoke_person_remove(id, false).await {
+                                Ok(()) => {
+                                    error.set(None);
+                                    gone.set(None);
+                                }
+                                Err(e) => error.set(Some(e)),
+                            }
+                            reread += 1;
+                        });
+                    },
+                    "Undo"
+                }
+            }
+            if let Some(e) = error.read().clone() {
+                p { class: "text-sm text-error mt-2", "Couldn't undo that: {e}" }
+            }
+        };
+    }
     let v: PersonView = match view.read().clone() {
         None => {
             return rsx! { {back} p { class: "text-sm text-obsidian-text-muted", "Reading…" } };
@@ -196,7 +289,7 @@ fn Person(id: String, on_back: EventHandler<()>) -> Element {
             p { class: "text-sm text-obsidian-text mt-2", "Last: {last}" }
         }
         if let Some(e) = error.read().clone() {
-            p { class: "text-sm text-error mt-2", "Couldn't undo that: {e}" }
+            p { class: "text-sm text-error mt-2", "Couldn't save that: {e}" }
         }
 
         Section { title: "What you've confirmed" }
@@ -279,6 +372,29 @@ fn Person(id: String, on_back: EventHandler<()>) -> Element {
                     }
                 }
             }
+        }
+
+        // Last and quiet: one tap, no confirm, and the Undo that replaces the view (ruling 143).
+        button {
+            class: "text-xs text-obsidian-text-muted mt-8 py-1.5 active:opacity-60",
+            onclick: {
+                let id = id.clone();
+                let name = v.name.clone();
+                move |_| {
+                    let id = id.clone();
+                    let name = name.clone();
+                    spawn(async move {
+                        match bridge::invoke_person_remove(id, true).await {
+                            Ok(()) => {
+                                error.set(None);
+                                gone.set(Some(name));
+                            }
+                            Err(e) => error.set(Some(e)),
+                        }
+                    });
+                }
+            },
+            "Remove from People"
         }
     }
 }

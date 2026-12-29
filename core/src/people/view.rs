@@ -1,6 +1,6 @@
 //! The People tab and the person view (rulings 119, 120, 129; `design/planning-people/` § 3). Local
-//! reads only, no model. Read-only except Undo and "Wrong?", because a wrong link has to be fixable
-//! where it is seen.
+//! reads only, no model. Read-only except Undo, "Wrong?" and Remove, because a wrong link or a
+//! person who should not be on file has to be fixable where it is seen.
 
 use std::collections::HashMap;
 
@@ -12,7 +12,7 @@ use super::matcher;
 use super::records::{self, Person};
 use super::{
     AddressConfirmedPayload, FactKind, MentionAnswer, MentionAnsweredPayload,
-    MentionExcludedPayload,
+    MentionExcludedPayload, PersonRemovedPayload,
 };
 use crate::db::Database;
 use crate::events::{EventType, EventWriter};
@@ -34,6 +34,14 @@ pub struct PersonRow {
 pub struct PeopleList {
     pub total: usize,
     pub rows: Vec<PersonRow>,
+    /// Removed people, by name, each one tap from coming back (ruling 143).
+    pub removed: Vec<RemovedPerson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RemovedPerson {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -323,10 +331,31 @@ pub async fn list(db: &Database, query: &str) -> Result<PeopleList, String> {
             .map(row)
             .collect()
     };
+    let removed = records::removed(db)
+        .await?
+        .into_iter()
+        .map(|(id, name)| RemovedPerson { id, name })
+        .collect();
     Ok(PeopleList {
         total: everyone.len(),
         rows,
+        removed,
     })
+}
+
+/// Remove a person, or bring one back (ruling 143): one event, nothing attached rewritten.
+pub async fn set_removed(
+    writer: &EventWriter,
+    person_id: &str,
+    removed: bool,
+) -> Result<(), String> {
+    let p = PersonRemovedPayload {
+        person_id: person_id.to_string(),
+        removed,
+    };
+    writer
+        .append_json(EventType::PersonRemoved, person_id, &p)
+        .await
 }
 
 #[derive(SurrealValue)]

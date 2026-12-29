@@ -1,5 +1,5 @@
 //! The People tab and the person view (rulings 119, 120). What they show is worked out in
-//! `omni_me_core::people::view`; these read it, and carry Undo and "Wrong?".
+//! `omni_me_core::people::view`; these read it, and carry Undo, "Wrong?" and Remove.
 
 use tauri::State;
 
@@ -31,6 +31,17 @@ pub async fn person_view(
 pub async fn person_undo(state: State<'_, AppState>, undo: Undo) -> Result<(), String> {
     require_feature(&state, Feature::People)?;
     view::undo(&state.writer, &undo).await
+}
+
+/// Remove a person, or bring one back (ruling 143).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn person_remove(
+    state: State<'_, AppState>,
+    person_id: String,
+    removed: bool,
+) -> Result<(), String> {
+    require_feature(&state, Feature::People)?;
+    view::set_removed(&state.writer, &person_id, removed).await
 }
 
 /// Today's and yesterday's people questions (rulings 104, 118). No model call.

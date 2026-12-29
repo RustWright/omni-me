@@ -17,11 +17,12 @@ struct PersonRow {
     name: String,
     provisional: bool,
     merged_into: Option<String>,
+    removed: Option<bool>,
 }
 
 async fn person_rows(db: &Database) -> Result<HashMap<String, PersonRow>, String> {
     let mut resp = db
-        .query("SELECT record::id(id) AS id, name, provisional, merged_into FROM people")
+        .query("SELECT record::id(id) AS id, name, provisional, merged_into, removed FROM people")
         .await
         .map_err(|e| e.to_string())?;
     let rows: Vec<PersonRow> = resp.take(0).map_err(|e| e.to_string())?;
@@ -123,8 +124,21 @@ struct FactRow {
     body: String,
 }
 
+/// Removed people (ruling 143), by name, for bringing one back: who they are now, merges followed.
+pub async fn removed(db: &Database) -> Result<Vec<(String, String)>, String> {
+    let rows = person_rows(db).await?;
+    let mut out: Vec<(String, String)> = rows
+        .values()
+        .filter(|r| r.removed == Some(true) && canonical(&rows, &r.id) == r.id)
+        .map(|r| (r.id.clone(), r.name.clone()))
+        .collect();
+    out.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(out)
+}
+
 /// Every person, merges folded, a provisional person nothing links to left out: undoing the
-/// answer that made one takes it off the list with nothing deleted.
+/// answer that made one takes it off the list with nothing deleted. A removed person is left
+/// out with everything attached, so their addresses link no mail (ruling 143).
 pub async fn everyone(db: &Database) -> Result<Vec<Person>, String> {
     let rows = person_rows(db).await?;
     let take = |q: &'static str| async move { db.query(q).await.map_err(|e| e.to_string()) };
@@ -157,7 +171,7 @@ pub async fn everyone(db: &Database) -> Result<Vec<Person>, String> {
     let mut out: HashMap<String, Person> = HashMap::new();
     for r in rows.values() {
         let at = canonical(&rows, &r.id);
-        if at != r.id {
+        if at != r.id || r.removed == Some(true) {
             continue;
         }
         out.insert(
@@ -440,6 +454,77 @@ mod tests {
         let apart = everyone(&db).await.unwrap();
         assert_eq!(apart.len(), 2);
         assert!(apart.iter().all(|p| p.mentions == 1 && p.merged.is_empty()));
+    }
+
+    async fn set_removed(w: &EventWriter, id: &str, removed: bool) {
+        let p = crate::people::PersonRemovedPayload {
+            person_id: id.into(),
+            removed,
+        };
+        w.append_json(EventType::PersonRemoved, id, &p)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn removal_hides_everything_attached_and_undo_brings_it_all_back() {
+        let (db, w) = harness().await;
+        add(&w, "grace", "Grace Hart", false).await;
+        add(&w, "ada", "Ada Byron", false).await;
+        let m = mention(&w, "2026-12-20", "Lunch with Grace.", "Grace").await;
+        answer(&w, &m, link("grace"), false).await;
+        let addr = crate::people::AddressConfirmedPayload {
+            person_id: "grace".into(),
+            address: "grace@example.org".into(),
+            confirmed: true,
+        };
+        w.append_json(EventType::AddressConfirmed, "grace@example.org", &addr)
+            .await
+            .unwrap();
+        let fact = FactRecordedPayload {
+            fact_id: "f1".into(),
+            person_id: "grace".into(),
+            kind: crate::people::FactKind::WorkOrSchool,
+            line: "Met at the lab".into(),
+            as_of: "2026-12-20".parse().unwrap(),
+            cites: None,
+        };
+        w.append_json(EventType::FactRecorded, "f1", &fact)
+            .await
+            .unwrap();
+
+        set_removed(&w, "grace", true).await;
+        let left = everyone(&db).await.unwrap();
+        assert_eq!(
+            left.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["ada"]
+        );
+        assert!(
+            left.iter().all(|p| p.addresses.is_empty()),
+            "her address links no mail"
+        );
+        assert!(person(&db, "grace").await.unwrap().is_none());
+        assert_eq!(
+            removed(&db).await.unwrap(),
+            vec![("grace".to_string(), "Grace Hart".to_string())]
+        );
+
+        set_removed(&w, "grace", false).await;
+        let grace = person(&db, "grace").await.unwrap().expect("back");
+        assert_eq!(grace.mentions, 1);
+        assert_eq!(grace.addresses, vec!["grace@example.org".to_string()]);
+        assert_eq!(grace.facts, vec![fact]);
+        assert!(removed(&db).await.unwrap().is_empty());
+    }
+
+    /// Sync can deliver the removal before the person it removes; the create folds after it.
+    #[tokio::test]
+    async fn a_removal_that_arrives_before_the_person_still_holds() {
+        let (db, w) = harness().await;
+        set_removed(&w, "grace", true).await;
+        add(&w, "grace", "Grace Hart", false).await;
+        assert!(everyone(&db).await.unwrap().is_empty());
+        assert_eq!(removed(&db).await.unwrap().len(), 1);
     }
 
     /// Two devices merge two people into each other before either syncs (review T16). The

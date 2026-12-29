@@ -142,6 +142,7 @@ pub enum EventType {
     FactRecorded,
     FactRetracted,
     PersonMergeSet,
+    PersonRemoved,
 }
 
 impl fmt::Display for EventType {
@@ -234,6 +235,7 @@ impl fmt::Display for EventType {
             EventType::FactRecorded => "fact_recorded",
             EventType::FactRetracted => "fact_retracted",
             EventType::PersonMergeSet => "person_merge_set",
+            EventType::PersonRemoved => "person_removed",
         };
         write!(f, "{s}")
     }
@@ -331,6 +333,7 @@ impl FromStr for EventType {
             "fact_recorded" => Ok(EventType::FactRecorded),
             "fact_retracted" => Ok(EventType::FactRetracted),
             "person_merge_set" => Ok(EventType::PersonMergeSet),
+            "person_removed" => Ok(EventType::PersonRemoved),
             other => Err(format!("unknown event type: {other}")),
         }
     }
@@ -430,6 +433,7 @@ impl EventType {
         EventType::FactRecorded,
         EventType::FactRetracted,
         EventType::PersonMergeSet,
+        EventType::PersonRemoved,
     ];
 
     /// Every event type a set of features owns, for a scoped wipe.
@@ -577,7 +581,8 @@ impl EventType {
             | EventType::AddressConfirmed
             | EventType::FactRecorded
             | EventType::FactRetracted
-            | EventType::PersonMergeSet => &[Feature::People],
+            | EventType::PersonMergeSet
+            | EventType::PersonRemoved => &[Feature::People],
 
             EventType::DataWiped
             | EventType::FeedbackCaptured
@@ -2306,6 +2311,10 @@ pub fn validate_payload(
             serde_json::from_value::<crate::people::PersonMergeSetPayload>(payload.clone())
                 .map(|_| ())
         }
+        EventType::PersonRemoved => {
+            serde_json::from_value::<crate::people::PersonRemovedPayload>(payload.clone())
+                .map(|_| ())
+        }
         EventType::BlockTimerStarted
         | EventType::BlockTimerPaused
         | EventType::BlockTimerStopped => {
@@ -2531,10 +2540,11 @@ mod tests {
                 | EventType::AddressConfirmed
                 | EventType::FactRecorded
                 | EventType::FactRetracted
-                | EventType::PersonMergeSet => counted += 1,
+                | EventType::PersonMergeSet
+                | EventType::PersonRemoved => counted += 1,
             }
         }
-        assert_eq!(counted, 87, "EventType::ALL does not list every variant");
+        assert_eq!(counted, 88, "EventType::ALL does not list every variant");
 
         let unique: std::collections::BTreeSet<String> =
             EventType::ALL.iter().map(|t| t.to_string()).collect();
