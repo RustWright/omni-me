@@ -12,52 +12,414 @@ use crate::{
     AccentPref, ThemePref, bridge,
     types::{
         AutoImportSourceView, ConfigEntry, ConfigGroup, ConfigLayer, ConfigValue, Feature,
-        SyncStatus,
+        SyncState, SyncStatus,
     },
+    use_page_back,
 };
+
+/// The six groups the home screen lists, each opening its own page. Grouped by what the user is
+/// doing, so a new domain adds a row to a group rather than another section at the bottom.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Group {
+    Device,
+    Look,
+    Money,
+    Planning,
+    Assistant,
+    Data,
+}
+
+impl Group {
+    fn title(self, planning_on: bool) -> &'static str {
+        match self {
+            Group::Device => "Sync and this device",
+            Group::Look => "Features and look",
+            Group::Money => "Money",
+            Group::Planning if planning_on => "Planning and alerts",
+            Group::Planning => "Alerts",
+            Group::Assistant => "Assistant",
+            Group::Data => "Data",
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Group::Device => IconName::Refresh,
+            Group::Look => IconName::Eye,
+            Group::Money => IconName::Wallet,
+            Group::Planning => IconName::Calendar,
+            Group::Assistant => IconName::Inbox,
+            Group::Data => IconName::DocumentText,
+        }
+    }
+}
 
 #[component]
 pub fn SettingsPage() -> Element {
-    // Which feature-owned sections to render. The boot set, not a live read — the
-    // sections configure subsystems that were started (or not) at launch.
     let features = use_features();
+    let mut open = use_signal(|| None::<Group>);
+
+    // Hardware back closes a group page before it leaves the tab.
+    use_page_back(
+        move || u32::from(open.read().is_some()),
+        move || open.set(None),
+    );
+
+    let planning_on = features.on(Feature::Planning);
+    let current = *open.read();
+    rsx! {
+        div { class: "max-w-3xl mx-auto w-full animate-in fade-in duration-300",
+            match current {
+                None => rsx! {
+                    PageHeader { title: "Settings", class: "mb-6" }
+                    SettingsHome { on_open: move |g| open.set(Some(g)) }
+                },
+                Some(group) => rsx! {
+                    button {
+                        class: "text-xs text-obsidian-text-muted hover:text-obsidian-text mb-2",
+                        onclick: move |_| open.set(None),
+                        "← Settings"
+                    }
+                    PageHeader { title: group.title(planning_on), class: "mb-6" }
+                    GroupPage { group }
+                },
+            }
+        }
+    }
+}
+
+/// The text a config key currently resolves to, as a settings row shows it.
+fn entry_display(entries: &[ConfigEntry], key: &str) -> Option<String> {
+    entries
+        .iter()
+        .find(|e| e.key == key)
+        .map(|e| e.effective.display())
+}
+
+/// An hour-of-day key as `HH:00`.
+fn entry_hour(entries: &[ConfigEntry], key: &str) -> Option<String> {
+    entries
+        .iter()
+        .find(|e| e.key == key)
+        .and_then(|e| e.effective.as_int())
+        .map(|h| format!("{h:02}:00"))
+}
+
+fn sync_state_label(state: &SyncState) -> &'static str {
+    match state {
+        // As the header's sync indicator reads it.
+        SyncState::Idle => "Synced",
+        SyncState::Syncing => "Syncing",
+        SyncState::Retrying => "Sync retrying",
+        SyncState::Error => "Sync failed",
+    }
+}
+
+/// A source the user has to act on: it needs a reconnect, or it is not healthy.
+fn source_needs_user(source: &AutoImportSourceView) -> bool {
+    let reauth = source.auth_state.get("kind").and_then(|k| k.as_str()) == Some("needs_reauth");
+    reauth || (!source.paused && source.health != "healthy")
+}
+
+#[component]
+fn SettingsHome(on_open: EventHandler<Group>) -> Element {
+    let features = use_features();
+    let tz_signal: Signal<Tz> = use_context();
+    let mut entries = use_signal(Vec::<ConfigEntry>::new);
+    let mut sync_line = use_signal(String::new);
+    let mut sources = use_signal(|| None::<Vec<AutoImportSourceView>>);
+    let mut base_currency = use_signal(String::new);
+
+    use_future(move || async move {
+        if let Ok(list) = bridge::invoke_get_config().await {
+            entries.set(list);
+        }
+    });
+    use_future(move || async move {
+        if let Ok(snapshot) = bridge::invoke_get_sync_status().await {
+            sync_line.set(sync_state_label(&snapshot.status).to_string());
+        }
+    });
+    // The boot feature set, read once: these sections configure subsystems started at launch.
+    let auto_import_on = features.on(Feature::AutoImport);
+    let finances_on = features.on(Feature::Finances);
+    use_future(move || async move {
+        if auto_import_on && let Ok(list) = bridge::invoke_list_auto_import_sources().await {
+            sources.set(Some(list));
+        }
+        if finances_on && let Ok(code) = bridge::invoke_get_base_currency().await {
+            base_currency.set(code);
+        }
+    });
+
+    let entries_now = entries.read();
+    let planning_on = features.on(Feature::Planning);
+
+    let device_summary = {
+        let sync = sync_line.read();
+        let tz = tz_signal.read().name().to_string();
+        if sync.is_empty() {
+            tz
+        } else {
+            format!("{sync} · {tz}")
+        }
+    };
+
+    let look_summary = {
+        let toggles: Vec<&ConfigEntry> = entries_now
+            .iter()
+            .filter(|e| e.group == ConfigGroup::Features)
+            .collect();
+        let on = toggles
+            .iter()
+            .filter(|e| e.effective == ConfigValue::Bool(true))
+            .count();
+        let theme = entry_display(&entries_now, "appearance.theme").unwrap_or_default();
+        match (toggles.is_empty(), theme.is_empty()) {
+            (true, _) => String::new(),
+            (false, true) => format!("{on} of {} features on", toggles.len()),
+            (false, false) => format!("{on} of {} features on · {theme}", toggles.len()),
+        }
+    };
+
+    let needs_user = sources
+        .read()
+        .as_ref()
+        .map(|list| list.iter().filter(|s| source_needs_user(s)).count())
+        .unwrap_or(0);
+    let money_summary = {
+        let mut parts = Vec::new();
+        if !base_currency.read().is_empty() {
+            parts.push(base_currency.read().clone());
+        }
+        if let Some(list) = sources.read().as_ref() {
+            parts.push(format!("{} import sources", list.len()));
+        }
+        if parts.is_empty() {
+            "Mail archive and import".to_string()
+        } else {
+            parts.join(" · ")
+        }
+    };
+
+    let planning_summary = {
+        let quiet = match (
+            entry_hour(&entries_now, "notify.quiet_start"),
+            entry_hour(&entries_now, "notify.quiet_end"),
+        ) {
+            (Some(s), Some(e)) => format!("quiet {s}–{e}"),
+            _ => String::new(),
+        };
+        let bed = if planning_on {
+            entry_display(&entries_now, "planning.bedtime").map(|b| format!("Bed {b}"))
+        } else {
+            None
+        };
+        match bed {
+            Some(b) if !quiet.is_empty() => format!("{b} · {quiet}"),
+            Some(b) => b,
+            None => quiet,
+        }
+    };
+
+    let assistant_summary = {
+        let check_in = match entries_now
+            .iter()
+            .find(|e| e.key == "assistant.check_in")
+            .map(|e| e.effective == ConfigValue::Bool(true))
+        {
+            Some(true) => {
+                entry_hour(&entries_now, "assistant.check_in_hour").map(|h| format!("Check-in {h}"))
+            }
+            Some(false) => Some("No daily check-in".to_string()),
+            None => None,
+        };
+        let turns = entry_display(&entries_now, "assistant.max_turns")
+            .map(|t| format!("{t} turns per question"));
+        [check_in, turns]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    drop(entries_now);
+
+    rsx! {
+        div { class: "space-y-4",
+            div { class: "rounded-xl border border-obsidian-border/10 bg-obsidian-sidebar/40",
+                GroupRow {
+                    group: Group::Device,
+                    title: Group::Device.title(planning_on),
+                    summary: device_summary,
+                    chevron: false,
+                    on_open,
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Sm,
+                        onclick: move |e: MouseEvent| {
+                            e.stop_propagation();
+                            sync_line.set("Syncing".into());
+                            spawn(async move {
+                                match bridge::invoke_trigger_sync().await {
+                                    Ok(SyncStatus { pulled, pushed }) => {
+                                        sync_line.set(format!("Synced: {pulled} down, {pushed} up"));
+                                    }
+                                    Err(e) => sync_line.set(format!("Sync failed: {e}")),
+                                }
+                            });
+                        },
+                        "Sync now"
+                    }
+                }
+            }
+            div { class: "rounded-xl border border-obsidian-border/10 bg-obsidian-sidebar/40 divide-y divide-obsidian-border/5",
+                GroupRow { group: Group::Look, title: Group::Look.title(planning_on), summary: look_summary, on_open }
+                GroupRow {
+                    group: Group::Money,
+                    title: Group::Money.title(planning_on),
+                    summary: money_summary,
+                    badge: match needs_user {
+                        0 => String::new(),
+                        1 => "1 needs you".to_string(),
+                        n => format!("{n} need you"),
+                    },
+                    on_open,
+                }
+                GroupRow { group: Group::Planning, title: Group::Planning.title(planning_on), summary: planning_summary, on_open }
+                GroupRow { group: Group::Assistant, title: Group::Assistant.title(planning_on), summary: assistant_summary, on_open }
+                GroupRow {
+                    group: Group::Data,
+                    title: Group::Data.title(planning_on),
+                    summary: "Import and export, background jobs, wipe".to_string(),
+                    on_open,
+                }
+            }
+        }
+    }
+}
+
+/// One home-screen row: icon, title, a one-line summary of the current state, and either an
+/// action (`children`) or a chevron. The whole row opens the group.
+#[component]
+fn GroupRow(
+    group: Group,
+    title: &'static str,
+    summary: String,
+    #[props(default = String::new())] badge: String,
+    /// False when the row carries its own action instead of a chevron.
+    #[props(default = true)]
+    chevron: bool,
+    on_open: EventHandler<Group>,
+    children: Element,
+) -> Element {
+    rsx! {
+        div {
+            class: "flex items-center gap-3 px-3 py-3 cursor-pointer active:bg-obsidian-border/5",
+            role: "button",
+            // Read by `tests/viewport-check.mjs`, which opens every group page.
+            "data-settings-group": "{group:?}",
+            onclick: move |_| on_open.call(group),
+            div { class: "w-8 h-8 rounded-lg bg-obsidian-accent/15 text-obsidian-accent grid place-items-center shrink-0",
+                Icon { name: group.icon(), class: "w-4 h-4" }
+            }
+            div { class: "flex-1 min-w-0",
+                div { class: "text-sm font-semibold text-obsidian-text", "{title}" }
+                if !summary.is_empty() {
+                    div { class: "text-xs text-obsidian-text-muted truncate", "{summary}" }
+                }
+            }
+            if !badge.is_empty() {
+                span { class: "text-[11px] font-semibold text-amber-400 bg-amber-400/10 rounded-full px-2 py-0.5 whitespace-nowrap",
+                    "{badge}"
+                }
+            }
+            {children}
+            if chevron {
+                Icon { name: IconName::ChevronRight, class: "w-4 h-4 text-obsidian-text-muted shrink-0" }
+            }
+        }
+    }
+}
+
+/// A group's page: the sections it holds. A section whose feature is off is not rendered at all
+/// rather than disabled, since a control for something inert is worse than its absence.
+#[component]
+fn GroupPage(group: Group) -> Element {
+    let features = use_features();
+    match group {
+        Group::Device => rsx! {
+            SyncSection {}
+            TimezoneSection {}
+            UpdatesSection {}
+            if features.on(Feature::Finances) {
+                CacheSection {}
+            }
+        },
+        // Features is never gated: it holds the switches.
+        Group::Look => rsx! {
+            ConfigSection { group: ConfigGroup::Features }
+            ConfigSection { group: ConfigGroup::Appearance }
+            if features.any(&[Feature::Journal, Feature::Notes]) {
+                EditorSection {}
+            }
+            // Not gated on Finances: chat and documents carry amounts too.
+            PrivacySection {}
+        },
+        Group::Money => rsx! {
+            if features.on(Feature::AutoImport) {
+                AutoImportSection {}
+            }
+            if features.on(Feature::Finances) {
+                BaseCurrencySection {}
+                AccountsSection {}
+            }
+            ConfigSection { group: ConfigGroup::Archive }
+        },
+        Group::Planning => rsx! {
+            if features.on(Feature::Planning) {
+                ConfigSection { group: ConfigGroup::Planning }
+            }
+            ConfigSection { group: ConfigGroup::Notifications }
+        },
+        Group::Assistant => rsx! {
+            ConfigSection { group: ConfigGroup::Assistant }
+            if features.on(Feature::Llm) {
+                LlmProviderSection {}
+            }
+        },
+        // Never gated: a wipe has to stay reachable with everything off, or a disabled
+        // feature's data is both invisible and unremovable.
+        Group::Data => rsx! {
+            if features.any(&[Feature::Journal, Feature::Notes]) {
+                super::import_export::ImportExportSection {}
+            }
+            super::jobs::JobsSection {}
+            DangerZone {}
+        },
+    }
+}
+
+#[component]
+fn SyncSection() -> Element {
     let mut server_url = use_signal(String::new);
     let mut device_id = use_signal(String::new);
     let mut sync_status = use_signal(|| None::<String>);
     let mut url_dirty = use_signal(|| false);
-    // The token is write-only from the UI's side: `has_token` renders whether
-    // one is configured, `token_input` holds what the user is typing now. The
-    // stored value is never fetched back, so it can't be shoulder-read off the
-    // Settings screen or land in a screenshot.
+    // The token is write-only from the UI's side: `has_token` renders whether one is configured,
+    // `token_input` holds what is being typed. The stored value is never fetched back, so it
+    // cannot be shoulder-read off the screen or land in a screenshot.
     let mut has_token = use_signal(|| false);
     let mut token_input = use_signal(String::new);
 
-    // Timezone state
-    let mut tz_signal: Signal<Tz> = use_context();
-    let mut tz_input = use_signal(String::new);
-    let mut tz_dirty = use_signal(|| false);
-    let mut tz_status = use_signal(|| None::<String>);
-    let mut tz_is_override = use_signal(|| false);
-
-    // Load current settings on mount
     use_future(move || async move {
         if let Ok(info) = bridge::invoke_get_sync_info().await {
             server_url.set(info.server_url);
             device_id.set(info.device_id);
             has_token.set(info.has_server_token);
         }
-        if let Ok(info) = bridge::invoke_get_timezone().await {
-            tz_input.set(info.timezone);
-            tz_is_override.set(info.is_override);
-        }
     });
 
     rsx! {
-        div { class: "max-w-3xl mx-auto w-full animate-in fade-in duration-300",
-
-            PageHeader { title: "Settings", class: "mb-8" }
-
-            // --- Sync Section ---
             div { class: "mb-10 space-y-6",
                 div { class: "border-b border-obsidian-border/5 pb-2 mb-4",
                     h2 { class: "text-lg font-bold text-obsidian-text", "Cloud Synchronization" }
@@ -170,7 +532,25 @@ pub fn SettingsPage() -> Element {
                 }
             }
 
-            // --- Timezone Section ---
+    }
+}
+
+#[component]
+fn TimezoneSection() -> Element {
+    let mut tz_signal: Signal<Tz> = use_context();
+    let mut tz_input = use_signal(String::new);
+    let mut tz_dirty = use_signal(|| false);
+    let mut tz_status = use_signal(|| None::<String>);
+    let mut tz_is_override = use_signal(|| false);
+
+    use_future(move || async move {
+        if let Ok(info) = bridge::invoke_get_timezone().await {
+            tz_input.set(info.timezone);
+            tz_is_override.set(info.is_override);
+        }
+    });
+
+    rsx! {
             div { class: "mb-10 space-y-6",
                 div { class: "border-b border-obsidian-border/5 pb-2 mb-4",
                     h2 { class: "text-lg font-bold text-obsidian-text", "Timezone" }
@@ -249,75 +629,6 @@ pub fn SettingsPage() -> Element {
                 }
             }
 
-            // --- App Updates (app delivery / OTA) ---
-            UpdatesSection {}
-
-            // --- Features (generalization Phase A) ---
-            ConfigSection { group: ConfigGroup::Features }
-
-            // --- Appearance ---
-            ConfigSection { group: ConfigGroup::Appearance }
-
-            // --- Assistant retrieval ---
-            ConfigSection { group: ConfigGroup::Assistant }
-
-            // --- Archive & import ---
-            ConfigSection { group: ConfigGroup::Archive }
-
-            ConfigSection { group: ConfigGroup::Notifications }
-
-            if features.on(Feature::Planning) {
-                ConfigSection { group: ConfigGroup::Planning }
-            }
-
-            // Feature-owned sections below. A section whose feature is off is not
-            // rendered at all rather than disabled — a control for something inert
-            // is worse than its absence. The two `ConfigSection`s above are never
-            // gated: they are the switches.
-            if features.on(Feature::Finances) {
-                // --- Base Currency (Phase 7.3) ---
-                BaseCurrencySection {}
-            }
-
-            // Not gated on Finances: chat and documents carry amounts too.
-            PrivacySection {}
-
-            if features.any(&[Feature::Journal, Feature::Notes]) {
-                // --- Editor appearance --- (the editor serves both)
-                EditorSection {}
-
-                // --- Obsidian Import / Export --- (journal entries + notes)
-                super::import_export::ImportExportSection {}
-            }
-
-            if features.on(Feature::Finances) {
-                // --- Attachment Cache (Phase 3.8) --- receipts + statements
-                CacheSection {}
-            }
-
-            // Not feature-owned: it lists every job on the contract, whichever
-            // feature each belongs to.
-            super::jobs::JobsSection {}
-
-            if features.on(Feature::AutoImport) {
-                // --- Auto-Import Sources (Phase 3.9) ---
-                AutoImportSection {}
-            }
-
-            if features.on(Feature::Finances) {
-                // --- Accounts (3.9 auto-detected) ---
-                AccountsSection {}
-            }
-
-            if features.on(Feature::Llm) {
-                // --- LLM Provider (3.8 bring-your-own-LLM) ---
-                LlmProviderSection {}
-            }
-
-            // Never gated: a wipe has to stay reachable with everything off, or a
-            // disabled feature's data is both invisible and unremovable.
-            DangerZone {}
-        }
     }
 }
 

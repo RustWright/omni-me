@@ -1698,7 +1698,57 @@ pub async fn invoke_get_config() -> Result<Vec<ConfigEntry>, String> {
             choices: None,
             int_range: None,
         };
+        // The keys the Settings home summarises, at their defaults.
+        let plain = |key: &str, label: &str, group: ConfigGroup, value: ConfigValue| ConfigEntry {
+            key: key.to_string(),
+            label: label.to_string(),
+            group,
+            effective: value.clone(),
+            layer: ConfigLayer::Default,
+            global: None,
+            device: None,
+            default: value,
+            applies_immediately: true,
+            choices: None,
+            int_range: None,
+        };
         Ok(vec![
+            plain(
+                "notify.quiet_start",
+                "Quiet hours start (hour)",
+                ConfigGroup::Notifications,
+                ConfigValue::Int(22),
+            ),
+            plain(
+                "notify.quiet_end",
+                "Quiet hours end (hour)",
+                ConfigGroup::Notifications,
+                ConfigValue::Int(8),
+            ),
+            plain(
+                "planning.bedtime",
+                "Bedtime",
+                ConfigGroup::Planning,
+                ConfigValue::Text("23:30".to_string()),
+            ),
+            plain(
+                "assistant.check_in",
+                "Daily check-in",
+                ConfigGroup::Assistant,
+                ConfigValue::Bool(false),
+            ),
+            plain(
+                "assistant.check_in_hour",
+                "Check-in hour",
+                ConfigGroup::Assistant,
+                ConfigValue::Int(7),
+            ),
+            plain(
+                "assistant.max_turns",
+                "Assistant turn budget",
+                ConfigGroup::Assistant,
+                ConfigValue::Int(15),
+            ),
             feature("feature.journal", "Journal", true),
             feature("feature.notes", "Notes", true),
             feature("feature.routines", "Routines", true),
